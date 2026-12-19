@@ -3557,11 +3557,28 @@
                 provMsg('加载厂商列表失败: ' + e.message, false);
             }
         }
+        // Defensive: a pasted URL can end up concatenated with a provider's
+        // default (e.g. "http://localhost:8000/v1http://10.0.0.5/v1").
+        // Keep only the first well-formed absolute URL.
+        function sanitizeBaseUrl(raw) {
+            let s = (raw || '').trim();
+            if (!s) return '';
+            const m = s.match(/^([a-z][a-z0-9+.-]*:\/\/[^]+?)(?=https?:\/\/|$)/i);
+            if (m) s = m[1];
+            return s.replace(/\/+$/, '');
+        }
         function onProvFamilyChange() {
             const fam = document.getElementById('provFamily').value;
             const spec = providerCatalog.find(p => p.family === fam);
-            if (spec && spec.default_url) {
-                document.getElementById('provBaseUrl').value = spec.default_url;
+            const input = document.getElementById('provBaseUrl');
+            const current = sanitizeBaseUrl(input.value);
+            // Only auto-fill when empty or when the current value is another
+            // known provider default. Never overwrite a user's custom URL.
+            const isKnownDefault = providerCatalog.some(p => p.default_url && p.default_url === current);
+            if (spec && spec.default_url && (!current || isKnownDefault)) {
+                input.value = spec.default_url;
+            } else if (current) {
+                input.value = current;
             }
         }
         async function loadProviderConfig() {
@@ -3572,7 +3589,7 @@
                 const agent = data.agent || {};
                 const fam = agent.providerFamily || agent.provider || '';
                 document.getElementById('provFamily').value = fam;
-                document.getElementById('provBaseUrl').value = agent.apiBase || '';
+                document.getElementById('provBaseUrl').value = sanitizeBaseUrl(agent.apiBase);
                 document.getElementById('provModelId').value = agent.model || '';
                 document.getElementById('provApiKey').value = '';
                 const hint = document.getElementById('provFetchHint');
@@ -3584,7 +3601,7 @@
         }
         async function fetchModelList() {
             const fam = document.getElementById('provFamily').value;
-            const base = document.getElementById('provBaseUrl').value.trim();
+            const base = sanitizeBaseUrl(document.getElementById('provBaseUrl').value);
             const key = document.getElementById('provApiKey').value.trim();
             const model = document.getElementById('provModelId').value.trim();
             const sel = document.getElementById('provModelSelect');
@@ -3615,7 +3632,7 @@
                 }
                 const cfg = JSON.parse(JSON.stringify(lastFullConfig));
                 const fam = document.getElementById('provFamily').value;
-                const base = document.getElementById('provBaseUrl').value.trim();
+                const base = sanitizeBaseUrl(document.getElementById('provBaseUrl').value);
                 const key = document.getElementById('provApiKey').value.trim();
                 const model = document.getElementById('provModelId').value.trim();
                 cfg.agent = cfg.agent || {};
@@ -8037,10 +8054,10 @@
 
         function initChatWebSocket() {
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            // Use the same origin (host + port) that served admin.html. The
-            // gateway WS port is loopback-only and unreachable behind the fnOS
-            // launcher/proxy; /api/ws upgrades on the HTTP server's own port.
-            const wsUrl = protocol + '//' + window.location.host + '/api/ws';
+            // Connect directly to the gateway WS port. The browser reaches the
+            // NAS by hostname; the gateway must bind 0.0.0.0:18790 and fnOS must
+            // expose that port. Do NOT use the HTTP launcher port here.
+            const wsUrl = protocol + '//' + window.location.hostname + ':18790';
             
             updateChatStatus('connecting');
             

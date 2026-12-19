@@ -1203,6 +1203,30 @@ pub fn family_from_model(model: &str) -> &'static str {
     "openai"
 }
 
+/// Strip a concatenated trailing URL from a mis-pasted api_base, e.g.
+/// "http://localhost:8000/v1http://10.0.0.5/v1" -> "http://localhost:8000/v1".
+/// Keeps only the first absolute http(s) URL.
+pub fn sanitize_base_url(raw: &str) -> String {
+    let s = raw.trim();
+    // A second scheme marker after the first one means two URLs were pasted
+    // together (e.g. "http://localhost:8000/v1http://10.0.0.5/v1"). Keep only
+    // the first.
+    let first_scheme = s.find("://").unwrap_or(s.len());
+    let mut cut = s.len();
+    for pattern in ["http://", "https://"] {
+        let mut from = 0;
+        while let Some(pos) = s[from..].find(pattern) {
+            let abs = from + pos;
+            if abs > first_scheme {
+                cut = cut.min(abs);
+                break;
+            }
+            from = abs + pattern.len();
+        }
+    }
+    s[..cut].trim_end_matches('/').to_string()
+}
+
 /// Build a provider from an explicit family, falling back to model-id guessing.
 pub fn build_provider(
     family: Option<&str>,
@@ -1219,7 +1243,7 @@ pub fn build_provider(
 
     let base = api_base
         .filter(|b| !b.trim().is_empty())
-        .map(str::to_string)
+        .map(sanitize_base_url)
         .unwrap_or_else(|| spec.default_url.to_string());
 
     match spec.family {
@@ -1256,6 +1280,22 @@ mod tests {
         assert_eq!(family_from_model("deepseek-chat"), "deepseek");
         assert_eq!(family_from_model("glm-4.6"), "glm");
         assert_eq!(family_from_model("llama3.2"), "ollama");
+    }
+
+    #[test]
+    fn sanitizes_concatenated_base_url() {
+        assert_eq!(
+            sanitize_base_url("http://localhost:8000/v1http://172.16.0.5/v1"),
+            "http://localhost:8000/v1"
+        );
+        assert_eq!(
+            sanitize_base_url("https://api.deepseek.com/v1https://x.example/v1"),
+            "https://api.deepseek.com/v1"
+        );
+        assert_eq!(
+            sanitize_base_url("http://10.0.0.5:8000/v1/"),
+            "http://10.0.0.5:8000/v1"
+        );
     }
 
     #[test]
