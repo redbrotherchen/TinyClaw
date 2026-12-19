@@ -1,0 +1,12 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+log_step "upgrade_init"
+
+# Stop first; fnOS copies the new payload into the package directories after
+# upgrade_init. Binary extraction must happen in upgrade_callback.
+stop_tinyclaw
+
+install_log "升级前准备完成（等待新负载落盘）"
+exit 0

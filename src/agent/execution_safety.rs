@@ -192,7 +192,7 @@ impl ExecutionSafetyManager {
             return state.clone();
         }
         drop(states);
-        
+
         let mut states = self.states.write();
         let state = ExecutionSafetyState::new(session_id.to_string());
         states.insert(session_id.to_string(), state.clone());
@@ -222,12 +222,13 @@ impl ExecutionSafetyManager {
         }
 
         let mut states = self.states.write();
-        let state = states.entry(session_id.to_string())
+        let state = states
+            .entry(session_id.to_string())
             .or_insert_with(|| ExecutionSafetyState::new(session_id.to_string()));
-        
+
         state.record_tool_turn();
         let result = self.check_thresholds(state, &config);
-        
+
         // Update state based on result
         match &result {
             SafetyCheckResult::Warning => {
@@ -241,10 +242,10 @@ impl ExecutionSafetyManager {
             }
             _ => {}
         }
-        
+
         drop(states);
         self.save();
-        
+
         result
     }
 
@@ -273,7 +274,11 @@ impl ExecutionSafetyManager {
     }
 
     /// Check thresholds against current state
-    fn check_thresholds(&self, state: &ExecutionSafetyState, config: &ExecutionSafetyConfig) -> SafetyCheckResult {
+    fn check_thresholds(
+        &self,
+        state: &ExecutionSafetyState,
+        config: &ExecutionSafetyConfig,
+    ) -> SafetyCheckResult {
         // Check halt state first
         if state.is_halted {
             return SafetyCheckResult::Halted;
@@ -339,7 +344,7 @@ impl ExecutionSafetyManager {
         let total_safety_events: u32 = states.values().map(|s| s.safety_events_count).sum();
         let total_warnings: u32 = states.values().filter(|s| s.warning_issued).count() as u32;
         let halted_sessions = states.values().filter(|s| s.is_halted).count();
-        
+
         ExecutionSafetyStats {
             total_safety_events,
             total_warnings,
@@ -360,13 +365,13 @@ impl ExecutionSafetyManager {
     /// Save state to disk
     fn save(&self) {
         use std::fs;
-        
+
         let data = PersistenceData {
             config: self.config.read().clone(),
             states: self.states.read().clone(),
             saved_at: Utc::now(),
         };
-        
+
         if let Ok(json) = serde_json::to_string_pretty(&data) {
             if let Some(parent) = self.persistence_path.parent() {
                 let _ = fs::create_dir_all(parent);
@@ -378,11 +383,11 @@ impl ExecutionSafetyManager {
     /// Load state from disk
     fn load(&mut self) {
         use std::fs;
-        
+
         if !self.persistence_path.exists() {
             return;
         }
-        
+
         if let Ok(json) = fs::read_to_string(&self.persistence_path) {
             if let Ok(data) = serde_json::from_str::<PersistenceData>(&json) {
                 *self.config.write() = data.config;
@@ -409,9 +414,12 @@ pub enum SafetyCheckResult {
 impl SafetyCheckResult {
     /// Check if execution should continue
     pub fn should_continue(&self) -> bool {
-        matches!(self, SafetyCheckResult::Proceed | SafetyCheckResult::Warning)
+        matches!(
+            self,
+            SafetyCheckResult::Proceed | SafetyCheckResult::Warning
+        )
     }
-    
+
     /// Check if we need user confirmation
     pub fn needs_confirmation(&self) -> bool {
         matches!(self, SafetyCheckResult::Halted)
@@ -472,7 +480,7 @@ mod tests {
         state.record_tool_turn();
         state.record_tool_turn();
         assert_eq!(state.consecutive_tool_turns, 2);
-        
+
         state.record_user_message();
         assert_eq!(state.consecutive_tool_turns, 0);
         assert!(state.streak_started_at.is_none());
@@ -500,20 +508,20 @@ mod tests {
     fn test_manager_state_tracking() {
         let temp_dir = std::env::temp_dir().join("test_safety");
         let manager = ExecutionSafetyManager::new(temp_dir.clone());
-        
+
         // Record tool turns
         let result1 = manager.record_tool_turn("session1");
         assert!(matches!(result1, SafetyCheckResult::Proceed));
-        
+
         let result2 = manager.record_tool_turn("session1");
         assert!(matches!(result2, SafetyCheckResult::Proceed));
-        
+
         // Record user message resets
         manager.record_user_message("session1");
-        
+
         let state = manager.get_state("session1").unwrap();
         assert_eq!(state.consecutive_tool_turns, 0);
-        
+
         // Cleanup
         let _ = std::fs::remove_dir_all(temp_dir);
     }

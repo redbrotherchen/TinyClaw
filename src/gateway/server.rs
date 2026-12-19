@@ -144,10 +144,14 @@ async fn handle_connection(
     ctx: crate::gateway::messages::HandlerContext,
     server_state: ServerState,
 ) {
-    let addr = stream.peer_addr().unwrap_or_else(|_| "unknown".parse().unwrap());
+    let addr = stream
+        .peer_addr()
+        .unwrap_or_else(|_| "unknown".parse().unwrap());
     info!("New connection from: {}", addr);
 
-    server_state.active_connections.fetch_add(1, Ordering::SeqCst);
+    server_state
+        .active_connections
+        .fetch_add(1, Ordering::SeqCst);
     let _conn_guard = ConnGuard {
         counter: server_state.active_connections.clone(),
     };
@@ -205,11 +209,11 @@ async fn handle_connection(
                     Ok(request) => {
                         let ctx = ctx.clone();
                         let msg_tx = msg_tx.clone();
-                        
+
                         // Handle request asynchronously
                         tokio::spawn(async move {
                             let response = handle_request(&ctx, request).await;
-                            
+
                             if let Some(response) = response {
                                 let response_json = serde_json::to_string(&response).unwrap();
                                 let _ = msg_tx.send(ConnectionMessage::Text(response_json)).await;
@@ -218,11 +222,8 @@ async fn handle_connection(
                     }
                     Err(e) => {
                         error!("Failed to parse request: {}", e);
-                        let error_response = ResponseError::new(
-                            None,
-                            "PARSE_ERROR",
-                            format!("Invalid JSON: {}", e),
-                        );
+                        let error_response =
+                            ResponseError::new(None, "PARSE_ERROR", format!("Invalid JSON: {}", e));
                         let response_json = serde_json::to_string(&error_response).unwrap();
                         let _ = msg_tx.send(ConnectionMessage::Text(response_json)).await;
                     }

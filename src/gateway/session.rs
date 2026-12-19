@@ -160,7 +160,7 @@ impl SessionManager {
     /// Get or create main session
     pub fn get_or_create_main(&self) -> Arc<RwLock<Session>> {
         let sessions = self.sessions.read();
-        
+
         // Find main session
         for session in sessions.values() {
             if session.read().kind == SessionKind::Main {
@@ -223,7 +223,7 @@ mod tests {
         let manager = SessionManager::new();
         let created = manager.create(Session::main());
         let id = created.read().id.clone();
-        
+
         let retrieved = manager.get(&id);
         assert!(retrieved.is_some());
     }
@@ -233,7 +233,7 @@ mod tests {
         let manager = SessionManager::new();
         let main1 = manager.get_or_create_main();
         let main2 = manager.get_or_create_main();
-        
+
         // Should be the same id
         let id1 = main1.read().id.clone();
         let id2 = main2.read().id.clone();
@@ -245,7 +245,7 @@ mod tests {
         let manager = SessionManager::new();
         manager.create(Session::main());
         manager.create(Session::new(SessionKind::Isolated).with_label("test"));
-        
+
         let sessions = manager.list();
         assert_eq!(sessions.len(), 2);
     }

@@ -29,7 +29,7 @@ dirs = "6"
 anyhow = "1"
 thiserror = "2"
 tokio-retry = "0.3"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "blocking"] }
 http = "1"
 async-trait = "0.1"
 parking_lot = "0.12"
@@ -49,3 +49,12 @@ sha2 = "0.10"
 sha1 = "0.10"
 md5 = "0.8"
 cron = "0.15.0"
+# Channel adapter dependencies
+base64 = "0.22"
+hmac = "0.12"
+hex = "0.4"
+aes = "0.8"
+cbc = { version = "0.1", features = ["block-padding"] }
+ecb = "0.1"
+prost = "0.13"
+urlencoding = "2"

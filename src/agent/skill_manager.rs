@@ -78,7 +78,9 @@ impl SessionSkillManager {
     /// Enable default skills for a new session
     /// Uses skills that have enabled_by_default = true
     pub fn enable_defaults_for_session(&self, session_id: &str) {
-        let default_skills: Vec<String> = self.skill_registry.list()
+        let default_skills: Vec<String> = self
+            .skill_registry
+            .list()
             .into_iter()
             .filter(|s| s.enabled_by_default)
             .map(|s| s.name)
@@ -128,7 +130,7 @@ mod tests {
         // Check if active via get_active_skills
         let skills = manager.get_active_skills("session1");
         assert!(skills.contains(&"file_ops".to_string()));
-        
+
         let skills_nonexistent = manager.get_active_skills("session1");
         assert!(!skills_nonexistent.contains(&"nonexistent".to_string()));
     }

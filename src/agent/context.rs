@@ -6,11 +6,11 @@
 //! - Conversation history
 //! - Execution state
 
-use crate::persistence::HistoryManager;
-use crate::types::Message;
-use crate::gateway::session::SessionManager;
 use crate::agent::client::Agent;
 use crate::agent::tools::ToolExecutor;
+use crate::gateway::session::SessionManager;
+use crate::persistence::HistoryManager;
+use crate::types::Message;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -103,18 +103,14 @@ impl AgentContext {
 
     /// Add user message to history
     pub fn add_user_message(&self, content: &str) {
-        self.history_manager.add_message(
-            &self.session_id,
-            Message::user(content),
-        );
+        self.history_manager
+            .add_message(&self.session_id, Message::user(content));
     }
 
     /// Add assistant message to history
     pub fn add_assistant_message(&self, content: &str) {
-        self.history_manager.add_message(
-            &self.session_id,
-            Message::assistant(content),
-        );
+        self.history_manager
+            .add_message(&self.session_id, Message::assistant(content));
     }
 
     /// Get conversation history

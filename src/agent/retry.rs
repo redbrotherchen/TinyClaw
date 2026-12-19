@@ -111,10 +111,8 @@ impl CircuitBreaker {
     /// Record a successful call
     pub fn record_success(&self) {
         // Read state first
-        let current_state = {
-            *self.state.read()
-        };
-        
+        let current_state = { *self.state.read() };
+
         match current_state {
             CircuitState::HalfOpen => {
                 let successes = self.half_open_successes.fetch_add(1, Ordering::Relaxed) + 1;
@@ -237,9 +235,16 @@ impl TransientError {
             }
             Error::Agent(msg) => {
                 // Check for rate limit patterns
-                if msg.contains("429") || msg.contains("rate limit") || msg.contains("too many requests") {
+                if msg.contains("429")
+                    || msg.contains("rate limit")
+                    || msg.contains("too many requests")
+                {
                     Some(TransientError::RateLimit)
-                } else if msg.contains("500") || msg.contains("502") || msg.contains("503") || msg.contains("504") {
+                } else if msg.contains("500")
+                    || msg.contains("502")
+                    || msg.contains("503")
+                    || msg.contains("504")
+                {
                     // Extract status code if present
                     let code = msg
                         .chars()
@@ -261,10 +266,7 @@ impl TransientError {
 
 /// Execute a future with retry logic
 /// Uses FnOnce closures since each attempt is independent
-pub async fn with_retry<F, Fut, T>(
-    settings: &RetrySettings,
-    f: F,
-) -> Result<T, Error>
+pub async fn with_retry<F, Fut, T>(settings: &RetrySettings, f: F) -> Result<T, Error>
 where
     F: Fn() -> Fut,
     Fut: std::future::Future<Output = Result<T, Error>>,
@@ -447,14 +449,16 @@ mod tests {
         // (This tests the state machine logic without real-time dependency)
         let cb_ref = &cb as *const CircuitBreaker;
         unsafe {
-            (*cb_ref).opened_at_ms.store(0, std::sync::atomic::Ordering::Relaxed);
+            (*cb_ref)
+                .opened_at_ms
+                .store(0, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Now state() should transition to HalfOpen (0 vs current time >= 30000)
         let state = cb.state();
         // With current elapsed >> 30000, should be HalfOpen
         assert!(state == CircuitState::HalfOpen || state == CircuitState::Open);
-        
+
         if state == CircuitState::HalfOpen {
             assert!(cb.is_allowed());
             // Success in half-open closes circuit
@@ -472,11 +476,11 @@ mod tests {
         cb.record_failure();
         cb.record_failure();
         assert!(!cb.is_allowed());
-        
+
         // Record failure in open state (should still be open)
         cb.record_failure();
         assert!(!cb.is_allowed());
-        
+
         // The state remains Open (no half-open transition without time passing)
         // This tests that failures in Open state don't cause issues
         assert_eq!(cb.state(), CircuitState::Open);

@@ -1,0 +1,178 @@
+#!/bin/bash
+
+################################################################################
+# TinyClaw 公共函数库 (based on PicoClaw fpk lifecycle template)
+# 包含安装、卸载、升级、服务管理过程中使用的公共函数
+################################################################################
+
+# 确保 PATH 包含标准系统路径（应用沙箱环境可能需要）
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
+
+MV="/bin/mv -f"
+RM="/bin/rm -rf"
+CP="/bin/cp -rfp"
+MKDIR="/bin/mkdir -p"
+LN="/bin/ln -nsf"
+
+SERVER_DIR="${TRIM_APPDEST}/server"
+# All TinyClaw state (config / memory / history / preferences / skills) is
+# anchored under the fnOS app data share via HOME + XDG variables — they act
+# like $HOME. The share directory is exactly $TRIM_DATA_SHARE_PATHS/TinyClaw,
+# which fnOS creates and grants rw to the tinyclaw user (config/resource).
+SHARE="${TRIM_DATA_SHARE_PATHS}/TinyClaw"
+if [ -z "${TRIM_DATA_SHARE_PATHS}" ]; then
+    SHARE="/var/apps/${TRIM_APPNAME:-tinyclaw}/shares/TinyClaw"
+fi
+APP_HOME="${SHARE}"
+CONFIG_FILE="${APP_HOME}/.config/tiny_claw/config.json"
+LOG_FILE="${TRIM_PKGVAR}/tinyclaw.log"
+PID_FILE="${TRIM_PKGVAR}/tinyclaw.pid"
+
+# Export HOME + XDG for every lifecycle command. The daemon inherits these, so
+# dirs::config_dir() / dirs::data_dir() resolve into the app data share.
+export HOME="${APP_HOME}"
+export XDG_CONFIG_HOME="${APP_HOME}/.config"
+export XDG_DATA_HOME="${APP_HOME}/.local/share"
+
+# Static web assets and HTTP port.
+export TINYCLAW_STATIC_DIR="${TRIM_APPDEST}/examples"
+export TINYCLAW_HTTP_PORT="${launcher_port:-18801}"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a "${LOG_FILE}"
+}
+
+install_log() {
+    echo -e "$(date +'%Y/%m/%d %H:%M:%S')\t$1" 1>&2
+}
+
+log_step() {
+    install_log "===> Step $1. STATUS=${TRIM_APP_STATUS} PKGVAR=${TRIM_PKGVAR}"
+}
+
+COMMON_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+get_launcher_port() {
+    local port="${launcher_port:-18801}"
+    echo "$port"
+}
+
+check_process() {
+    local pid=$1
+    if [ -z "${pid}" ]; then
+        return 1
+    fi
+    ps -p "${pid}" > /dev/null 2>&1
+}
+
+stop_tinyclaw() {
+    log_msg "停止 TinyClaw 服务..."
+
+    if [ -f "$PID_FILE" ]; then
+        local pids=$(cat "$PID_FILE" 2>/dev/null)
+        for pid in $pids; do
+            if [ -n "${pid}" ] && check_process "${pid}"; then
+                log_msg "正在停止进程 (PID: ${pid})..."
+                kill -TERM "${pid}" 2>/dev/null || kill -9 "${pid}" 2>/dev/null
+            fi
+        done
+        rm -f "$PID_FILE"
+    fi
+
+    pkill -f "tiny_claw" 2>/dev/null || true
+
+    log_msg "TinyClaw 服务已停止"
+}
+
+start_tinyclaw() {
+    log_msg "启动 TinyClaw 服务..."
+
+    local BIN="${SERVER_DIR}/tiny_claw"
+    local PORT="${launcher_port:-18801}"
+
+    if [ ! -f "$BIN" ]; then
+        log_msg "错误: tiny_claw 二进制文件不存在"
+        return 1
+    fi
+
+    # Kill any stale process still holding the HTTP port (e.g. an old daemon
+    # from a previous version). Without this the new process exits immediately
+    # with "Address in use" while we wrongly report "started".
+    if command -v fuser >/dev/null 2>&1; then
+        fuser -k -n tcp "${PORT}" 2>/dev/null || true
+    elif command -v lsof >/dev/null 2>&1; then
+        local holders=$(lsof -ti tcp:"${PORT}" 2>/dev/null)
+        [ -n "${holders}" ] && kill -9 ${holders} 2>/dev/null || true
+    fi
+    sleep 1
+
+    (
+        cd "${SERVER_DIR}" || exit 1
+
+        export HOME="${APP_HOME}"
+        export XDG_CONFIG_HOME="${APP_HOME}/.config"
+        export XDG_DATA_HOME="${APP_HOME}/.local/share"
+        export TINYCLAW_STATIC_DIR="${TRIM_APPDEST}/examples"
+        export TINYCLAW_HTTP_PORT="${PORT}"
+
+        # Pre-create all state dirs under the data share so any permission
+        # problem is visible in the log before the daemon starts.
+        if ! $MKDIR "${XDG_CONFIG_HOME}/tiny_claw" \
+                   "${XDG_DATA_HOME}/tiny_claw/logs" \
+                   "${XDG_DATA_HOME}/tiny_claw/skills" 2>/dev/null; then
+            log_msg "错误: 无法在数据共享目录创建状态目录: ${APP_HOME}"
+            return 1
+        fi
+
+        ./tiny_claw >> "${LOG_FILE}" 2>&1 &
+        local DAEMON_PID=$!
+
+        echo "${DAEMON_PID}" > "${PID_FILE}"
+
+        # Verify the daemon actually survived (port bind can fail and exit).
+        sleep 2
+        if ! check_process "${DAEMON_PID}"; then
+            log_msg "错误: TinyClaw 启动后立即退出（端口 ${PORT} 可能被占用），请查看日志"
+            rm -f "${PID_FILE}"
+            return 1
+        fi
+        log_msg "TinyClaw 已启动 (PID: ${DAEMON_PID})"
+        log_msg "Web UI: http://0.0.0.0:${PORT}/admin.html"
+    )
+
+    return 0
+}
+
+get_status() {
+    if [ -f "${PID_FILE}" ]; then
+        local pid=$(cat "${PID_FILE}" 2>/dev/null)
+        if check_process "${pid}"; then
+            log_msg "TinyClaw 正在运行 (PID: ${pid})"
+            return 0
+        else
+            log_msg "TinyClaw 进程已停止，但 PID 文件存在"
+            rm -f "${PID_FILE}"
+            return 1
+        fi
+    else
+        log_msg "TinyClaw 未运行"
+        return 3
+    fi
+}
+
+clean_temp_files() {
+    install_log "清理临时文件..."
+    rm -f "${LOG_FILE}"
+    rm -f "${PID_FILE}"
+    install_log "临时文件清理完成"
+}
+
+clean_all_data() {
+    install_log "删除所有用户数据..."
+    if [ -d "${TRIM_PKGVAR}" ]; then
+        rm -rf "${TRIM_PKGVAR}"/*
+        install_log "数据目录已清空: ${TRIM_PKGVAR}"
+    else
+        install_log "数据目录不存在"
+    fi
+}

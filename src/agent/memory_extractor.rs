@@ -23,7 +23,7 @@ impl ImportanceCalculator {
     pub fn calculate(content: &str, category: &FactCategory) -> f32 {
         let content_lower = content.to_lowercase();
         let words: Vec<&str> = content_lower.split_whitespace().collect();
-        
+
         // Start with category-based base score
         let base_score = match category {
             FactCategory::UserPreference => 0.7,
@@ -33,105 +33,155 @@ impl ImportanceCalculator {
             FactCategory::ActionItem => 0.7,
             FactCategory::General => 0.4,
         };
-        
+
         let mut score: f32 = base_score;
-        
+
         // Boost for explicit preference indicators
         if Self::has_preference_indicator(&content_lower) {
             score += 0.1;
         }
-        
+
         // Boost for decision indicators
         if Self::has_decision_indicator(&content_lower) {
             score += 0.1;
         }
-        
+
         // Boost for technical specificity (contains numbers, paths, code)
         if Self::has_technical_detail(&content_lower) {
             score += 0.08;
         }
-        
+
         // Boost for action-oriented language
         if Self::has_action_indicator(&content_lower) {
             score += 0.08;
         }
-        
+
         // Slight boost for longer, more specific content
         if words.len() > 15 {
             score += 0.05;
         }
-        
+
         // Slight boost for specificity (contains specific names, numbers)
         if Self::has_specific_reference(&content_lower) {
             score += 0.05;
         }
-        
+
         // Cap at 1.0
         score.min(1.0)
     }
-    
+
     fn has_preference_indicator(text: &str) -> bool {
         let indicators = [
-            "i prefer", "i like", "i dislike", "i hate", "my favorite",
-            "i usually", "i always", "i never", "i want", "i need",
-            "i'm working on", "i'm using", "i'm building", "i'm developing",
-            "my project", "my code", "my setup", "my environment",
-            "i'm currently", "at the moment",
+            "i prefer",
+            "i like",
+            "i dislike",
+            "i hate",
+            "my favorite",
+            "i usually",
+            "i always",
+            "i never",
+            "i want",
+            "i need",
+            "i'm working on",
+            "i'm using",
+            "i'm building",
+            "i'm developing",
+            "my project",
+            "my code",
+            "my setup",
+            "my environment",
+            "i'm currently",
+            "at the moment",
         ];
         indicators.iter().any(|i| text.contains(i))
     }
-    
+
     fn has_decision_indicator(text: &str) -> bool {
         let indicators = [
-            "i decided", "we decided", "i'll go with", "we'll use",
-            "i've chosen", "we've selected", "let's do",
-            "the plan is", "the approach", "going forward",
-            "i think we should", "i suggest", "i recommend",
-            "agreed", "decided to", "choice was",
+            "i decided",
+            "we decided",
+            "i'll go with",
+            "we'll use",
+            "i've chosen",
+            "we've selected",
+            "let's do",
+            "the plan is",
+            "the approach",
+            "going forward",
+            "i think we should",
+            "i suggest",
+            "i recommend",
+            "agreed",
+            "decided to",
+            "choice was",
         ];
         indicators.iter().any(|i| text.contains(i))
     }
-    
+
     fn has_technical_detail(text: &str) -> bool {
         // Contains code-like elements
-        let has_code = text.contains("::") || text.contains("()") || 
-                       text.contains("{}") || text.contains("[]") ||
-                       text.contains("fn ") || text.contains("let ");
+        let has_code = text.contains("::")
+            || text.contains("()")
+            || text.contains("{}")
+            || text.contains("[]")
+            || text.contains("fn ")
+            || text.contains("let ");
         // Contains paths
-        let has_path = text.contains("/") && (text.contains(".") || text.contains("src") || text.contains("home"));
+        let has_path = text.contains("/")
+            && (text.contains(".") || text.contains("src") || text.contains("home"));
         // Contains version numbers or config
-        let has_version = text.contains("v1") || text.contains("v2") || 
-                          text.contains("2.0") || text.contains("3.0") ||
-                          text.contains("config") || text.contains(".json") ||
-                          text.contains(".yaml") || text.contains(".toml");
+        let has_version = text.contains("v1")
+            || text.contains("v2")
+            || text.contains("2.0")
+            || text.contains("3.0")
+            || text.contains("config")
+            || text.contains(".json")
+            || text.contains(".yaml")
+            || text.contains(".toml");
         // Contains technical terms
-        let has_tech = text.contains("api") || text.contains("http") ||
-                       text.contains("git") || text.contains("rust") ||
-                       text.contains("python") || text.contains("javascript") ||
-                       text.contains("database") || text.contains("server");
-        
+        let has_tech = text.contains("api")
+            || text.contains("http")
+            || text.contains("git")
+            || text.contains("rust")
+            || text.contains("python")
+            || text.contains("javascript")
+            || text.contains("database")
+            || text.contains("server");
+
         has_code || has_path || has_version || has_tech
     }
-    
+
     fn has_action_indicator(text: &str) -> bool {
         let indicators = [
-            "need to", "should", "must", "have to", "i will",
-            "i'll", "going to", "will need", "plan to",
-            "next step", "the next", "after this",
-            "waiting for", "depends on", "blocked by",
+            "need to",
+            "should",
+            "must",
+            "have to",
+            "i will",
+            "i'll",
+            "going to",
+            "will need",
+            "plan to",
+            "next step",
+            "the next",
+            "after this",
+            "waiting for",
+            "depends on",
+            "blocked by",
         ];
         indicators.iter().any(|i| text.contains(i))
     }
-    
+
     fn has_specific_reference(text: &str) -> bool {
         // Contains numbers (port numbers, versions, counts)
         let has_numbers = text.chars().any(|c| c.is_ascii_digit());
         // Contains proper nouns (capitalized words in middle of sentence)
         let words: Vec<&str> = text.split_whitespace().collect();
-        let capitalized_count = words.iter().filter(|w| {
-            w.chars().next().map(|c| c.is_uppercase()).unwrap_or(false)
-        }).count();
-        
+        let capitalized_count = words
+            .iter()
+            .filter(|w| w.chars().next().map(|c| c.is_uppercase()).unwrap_or(false))
+            .count();
+
         has_numbers || capitalized_count > 2
     }
 }
@@ -146,19 +196,19 @@ impl FactExtractor {
         if text.len() < MIN_CONTENT_LEN {
             return Vec::new();
         }
-        
+
         let mut facts: Vec<(String, FactCategory, f32)> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
-        
+
         // Split into sentences for more granular extraction
         let sentences = Self::split_sentences(text);
-        
+
         for sentence in sentences {
             let trimmed = sentence.trim();
             if trimmed.len() < MIN_CONTENT_LEN {
                 continue;
             }
-            
+
             // Try to categorize the sentence
             if let Some((category, content)) = Self::categorize(trimmed) {
                 // Deduplicate
@@ -167,21 +217,22 @@ impl FactExtractor {
                     continue;
                 }
                 seen.insert(content_lower);
-                
+
                 let importance = ImportanceCalculator::calculate(&content, &category);
-                
+
                 // Only keep if importance is above threshold
                 if importance >= IMPORTANCE_LOW {
                     facts.push((content, category, importance));
                 }
             }
         }
-        
+
         // Also try paragraph-level extraction for complex content
-        let paragraphs: Vec<&str> = text.split("\n\n")
+        let paragraphs: Vec<&str> = text
+            .split("\n\n")
             .filter(|p| p.len() >= MIN_CONTENT_LEN)
             .collect();
-        
+
         for para in paragraphs {
             if let Some((category, content)) = Self::categorize(para.trim()) {
                 let content_lower = content.to_lowercase();
@@ -189,28 +240,28 @@ impl FactExtractor {
                     continue;
                 }
                 seen.insert(content_lower);
-                
+
                 let importance = ImportanceCalculator::calculate(&content, &category);
                 if importance >= IMPORTANCE_LOW {
                     facts.push((content, category, importance));
                 }
             }
         }
-        
+
         // Sort by importance descending
         facts.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
-        
+
         // Limit per turn
         facts.truncate(MAX_EXTRACTIONS_PER_TURN);
-        
+
         facts
     }
-    
+
     /// Split text into sentences
     fn split_sentences(text: &str) -> Vec<String> {
         let mut sentences = Vec::new();
         let mut current = String::new();
-        
+
         for ch in text.chars() {
             current.push(ch);
             if ch == '.' || ch == '!' || ch == '?' {
@@ -221,158 +272,260 @@ impl FactExtractor {
                 current.clear();
             }
         }
-        
+
         let final_trimmed = current.trim();
         if !final_trimmed.is_empty() {
             sentences.push(final_trimmed.to_string());
         }
-        
+
         sentences
     }
-    
+
     /// Try to categorize a piece of text
     /// Returns (category, cleaned_content) if a category is detected
     fn categorize(text: &str) -> Option<(FactCategory, String)> {
         let text_lower = text.to_lowercase();
-        
+
         // Check for user preferences
         if Self::is_preference(&text_lower) {
             return Some((FactCategory::UserPreference, Self::clean_text(text)));
         }
-        
+
         // Check for decisions
         if Self::is_decision(&text_lower) {
             return Some((FactCategory::Decision, Self::clean_text(text)));
         }
-        
+
         // Check for action items
         if Self::is_action_item(&text_lower) {
             return Some((FactCategory::ActionItem, Self::clean_text(text)));
         }
-        
+
         // Check for technical content
         if Self::is_technical(&text_lower) {
             return Some((FactCategory::Technical, Self::clean_text(text)));
         }
-        
+
         // Check for project context
         if Self::is_project_context(&text_lower) {
             return Some((FactCategory::ProjectContext, Self::clean_text(text)));
         }
-        
+
         // Default to general if content seems worth remembering
         // Check for specificity indicators
         if Self::has_specific_content(&text_lower) {
             return Some((FactCategory::General, Self::clean_text(text)));
         }
-        
+
         None
     }
-    
+
     fn is_preference(text: &str) -> bool {
         let patterns = [
-            "i prefer", "i like", "i dislike", "i hate", "my favorite",
-            "i usually", "i always", "i never", "i want", "i need",
-            "i'm working on", "i'm using", "i'm building", "i'm developing",
-            "my project", "my code", "my setup", "my preference",
-            "i've been using", "i've been working",
+            "i prefer",
+            "i like",
+            "i dislike",
+            "i hate",
+            "my favorite",
+            "i usually",
+            "i always",
+            "i never",
+            "i want",
+            "i need",
+            "i'm working on",
+            "i'm using",
+            "i'm building",
+            "i'm developing",
+            "my project",
+            "my code",
+            "my setup",
+            "my preference",
+            "i've been using",
+            "i've been working",
         ];
         patterns.iter().any(|p| text.contains(p))
     }
-    
+
     fn is_decision(text: &str) -> bool {
         let patterns = [
-            "i decided", "we decided", "i'll go with", "we'll use",
-            "i've chosen", "we've selected", "let's do",
-            "the plan is", "the approach", "going forward",
-            "i think we should", "i suggest", "i recommend",
-            "agreed", "decided to", "choice was", "selected",
-            "final decision", "settled on",
+            "i decided",
+            "we decided",
+            "i'll go with",
+            "we'll use",
+            "i've chosen",
+            "we've selected",
+            "let's do",
+            "the plan is",
+            "the approach",
+            "going forward",
+            "i think we should",
+            "i suggest",
+            "i recommend",
+            "agreed",
+            "decided to",
+            "choice was",
+            "selected",
+            "final decision",
+            "settled on",
         ];
         patterns.iter().any(|p| text.contains(p))
     }
-    
+
     fn is_action_item(text: &str) -> bool {
         let patterns = [
-            "need to", "should", "must", "have to",
-            "i will", "i'll", "we'll", "going to",
-            "next step", "the next", "after this",
-            "waiting for", "depends on", "blocked by",
-            "todo", "to-do", "to do", "action item",
-            "will do", "will need", "plan to",
+            "need to",
+            "should",
+            "must",
+            "have to",
+            "i will",
+            "i'll",
+            "we'll",
+            "going to",
+            "next step",
+            "the next",
+            "after this",
+            "waiting for",
+            "depends on",
+            "blocked by",
+            "todo",
+            "to-do",
+            "to do",
+            "action item",
+            "will do",
+            "will need",
+            "plan to",
         ];
         patterns.iter().any(|p| text.contains(p))
     }
-    
+
     fn is_technical(text: &str) -> bool {
         let technical_keywords = [
-            "api", "http", "https", "git", "github",
-            "rust", "python", "javascript", "typescript", "java", "go", "c++",
-            "database", "sql", "postgresql", "mysql", "redis",
-            "server", "client", "endpoint", "request", "response",
-            "function", "method", "class", "struct", "enum",
-            "config", "configuration", "setting",
-            "error", "bug", "fix", "issue", "problem",
-            "deploy", "deployment", "build", "compile",
-            "docker", "container", "kubernetes", "k8s",
-            "file", "directory", "folder", "path", "import", "export",
-            "variable", "constant", "module", "package", "crate",
+            "api",
+            "http",
+            "https",
+            "git",
+            "github",
+            "rust",
+            "python",
+            "javascript",
+            "typescript",
+            "java",
+            "go",
+            "c++",
+            "database",
+            "sql",
+            "postgresql",
+            "mysql",
+            "redis",
+            "server",
+            "client",
+            "endpoint",
+            "request",
+            "response",
+            "function",
+            "method",
+            "class",
+            "struct",
+            "enum",
+            "config",
+            "configuration",
+            "setting",
+            "error",
+            "bug",
+            "fix",
+            "issue",
+            "problem",
+            "deploy",
+            "deployment",
+            "build",
+            "compile",
+            "docker",
+            "container",
+            "kubernetes",
+            "k8s",
+            "file",
+            "directory",
+            "folder",
+            "path",
+            "import",
+            "export",
+            "variable",
+            "constant",
+            "module",
+            "package",
+            "crate",
         ];
-        
+
         // Count how many technical keywords appear
-        let count = technical_keywords.iter()
+        let count = technical_keywords
+            .iter()
             .filter(|kw| text.contains(*kw))
             .count();
-        
+
         count >= 2
     }
-    
+
     fn is_project_context(text: &str) -> bool {
         let patterns = [
-            "my project", "the project", "our project", "working on",
-            "currently building", "currently developing", "in progress",
-            "milestone", "deadline", "sprint", "release",
-            "feature", "implementation", "refactor",
-            "codebase", "repository", "repo",
+            "my project",
+            "the project",
+            "our project",
+            "working on",
+            "currently building",
+            "currently developing",
+            "in progress",
+            "milestone",
+            "deadline",
+            "sprint",
+            "release",
+            "feature",
+            "implementation",
+            "refactor",
+            "codebase",
+            "repository",
+            "repo",
         ];
         patterns.iter().any(|p| text.contains(p))
     }
-    
+
     fn has_specific_content(text: &str) -> bool {
         // Content with specific names, numbers, or detailed descriptions
         let has_numbers = text.chars().filter(|c| c.is_ascii_digit()).count() >= 2;
-        let has_code_syntax = text.contains("::") || text.contains("fn ") || 
-                              text.contains("func ") || text.contains("def ") ||
-                              text.contains("class ") || text.contains("struct ");
+        let has_code_syntax = text.contains("::")
+            || text.contains("fn ")
+            || text.contains("func ")
+            || text.contains("def ")
+            || text.contains("class ")
+            || text.contains("struct ");
         let is_long = text.split_whitespace().count() >= 10;
-        
+
         (has_numbers || has_code_syntax) && is_long
     }
-    
+
     /// Clean text for storage (remove leading/trailing quotes, normalize)
     fn clean_text(text: &str) -> String {
         let mut cleaned = text.trim().to_string();
-        
+
         // Remove leading quotes
         if cleaned.starts_with('"') || cleaned.starts_with('\'') {
             cleaned = cleaned[1..].to_string();
         }
         // Remove trailing quotes
         if cleaned.ends_with('"') || cleaned.ends_with('\'') {
-            cleaned = cleaned[..cleaned.len()-1].to_string();
+            cleaned = cleaned[..cleaned.len() - 1].to_string();
         }
-        
+
         // Capitalize first letter if not already
         if !cleaned.is_empty() && cleaned.chars().next().unwrap().is_lowercase() {
             let mut c = cleaned.chars();
             cleaned = c.next().unwrap().to_uppercase().collect::<String>() + c.as_str();
         }
-        
+
         // Add period if missing
         if !cleaned.ends_with('.') && !cleaned.ends_with('!') && !cleaned.ends_with('?') {
             cleaned.push('.');
         }
-        
+
         cleaned
     }
 }
@@ -435,7 +588,10 @@ mod tests {
         let facts = FactExtractor::extract(text);
         assert!(!facts.is_empty());
         let (_, cat, _) = &facts[0];
-        assert!(matches!(cat, FactCategory::UserPreference | FactCategory::General));
+        assert!(matches!(
+            cat,
+            FactCategory::UserPreference | FactCategory::General
+        ));
     }
 
     #[test]
@@ -444,7 +600,10 @@ mod tests {
         let facts = FactExtractor::extract(text);
         assert!(!facts.is_empty());
         let (_, cat, importance) = &facts[0];
-        assert!(matches!(cat, FactCategory::Decision | FactCategory::General));
+        assert!(matches!(
+            cat,
+            FactCategory::Decision | FactCategory::General
+        ));
         assert!(importance >= &TEST_IMPORTANCE_MEDIUM);
     }
 

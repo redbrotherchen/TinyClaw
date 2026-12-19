@@ -1,0 +1,8 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+log_step "config_init"
+
+# 配置初始化
+exit 0

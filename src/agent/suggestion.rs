@@ -117,7 +117,11 @@ impl SuggestionEngine {
 
     /// Analyze conversation history and generate suggestions
     /// Called after each agent turn completes
-    pub fn generate_suggestions(&mut self, history: &[Message], last_response: &str) -> Vec<Suggestion> {
+    pub fn generate_suggestions(
+        &mut self,
+        history: &[Message],
+        last_response: &str,
+    ) -> Vec<Suggestion> {
         self.turn_count += 1;
         let mut suggestions = Vec::new();
 
@@ -154,7 +158,11 @@ impl SuggestionEngine {
         }
 
         // Limit to top 3 suggestions by confidence
-        suggestions.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        suggestions.sort_by(|a, b| {
+            b.confidence
+                .partial_cmp(&a.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         suggestions.truncate(3);
 
         suggestions
@@ -162,7 +170,8 @@ impl SuggestionEngine {
 
     /// Extract and track keywords from conversation
     fn extract_keywords(&mut self, history: &[Message], last_response: &str) {
-        let mut all_text: String = history.iter()
+        let mut all_text: String = history
+            .iter()
             .map(|m| m.content.to_lowercase())
             .collect::<Vec<_>>()
             .join(" ");
@@ -171,15 +180,52 @@ impl SuggestionEngine {
 
         // Key patterns to look for
         let patterns = [
-            "file", "directory", "folder", "path", "code", "function",
-            "error", "bug", "issue", "problem", "fix", "test",
-            "search", "find", "look up", "query", "information",
-            "remind", "schedule", "meeting", "appointment", "deadline",
-            "task", "todo", "checklist", "project", "plan",
-            "weather", "news", "stock", "price", "score",
-            "git", "commit", "branch", "merge", "pull", "push",
-            "config", "setting", "option", "preference",
-            "email", "calendar", "document", "report",
+            "file",
+            "directory",
+            "folder",
+            "path",
+            "code",
+            "function",
+            "error",
+            "bug",
+            "issue",
+            "problem",
+            "fix",
+            "test",
+            "search",
+            "find",
+            "look up",
+            "query",
+            "information",
+            "remind",
+            "schedule",
+            "meeting",
+            "appointment",
+            "deadline",
+            "task",
+            "todo",
+            "checklist",
+            "project",
+            "plan",
+            "weather",
+            "news",
+            "stock",
+            "price",
+            "score",
+            "git",
+            "commit",
+            "branch",
+            "merge",
+            "pull",
+            "push",
+            "config",
+            "setting",
+            "option",
+            "preference",
+            "email",
+            "calendar",
+            "document",
+            "report",
         ];
 
         for pattern in patterns {
@@ -204,11 +250,17 @@ impl SuggestionEngine {
     fn generate_follow_up(&self, last_user: &str, history: &[Message]) -> Option<Suggestion> {
         // Check if user asked about something that could use more context
         let follow_up_triggers = [
-            ("error", "Would you like me to explain the error in more detail?"),
+            (
+                "error",
+                "Would you like me to explain the error in more detail?",
+            ),
             ("bug", "Should I help you investigate and fix this bug?"),
             ("code", "Would you like me to analyze the code structure?"),
             ("file", "Would you like me to show you the full file?"),
-            ("function", "Should I check for similar functions in the codebase?"),
+            (
+                "function",
+                "Should I check for similar functions in the codebase?",
+            ),
             ("explain", "Would you like me to explain how this works?"),
             ("how", "Would you like a step-by-step explanation?"),
             ("why", "Shall I explain the reasoning behind this?"),
@@ -216,19 +268,25 @@ impl SuggestionEngine {
 
         for (keyword, question) in follow_up_triggers {
             if last_user.contains(keyword) {
-                let confidence = if last_user.contains("explain") || last_user.contains("how") || last_user.contains("why") {
+                let confidence = if last_user.contains("explain")
+                    || last_user.contains("how")
+                    || last_user.contains("why")
+                {
                     0.5 // Lower confidence when already asking for explanation
                 } else {
                     0.7
                 };
 
-                return Some(Suggestion::new(
-                    SuggestionType::FollowUp,
-                    format!("Follow up on: {}", keyword),
-                    question.to_string(),
-                    "Ask me more",
-                    confidence,
-                ).with_triggered_by(vec![keyword.to_string()]));
+                return Some(
+                    Suggestion::new(
+                        SuggestionType::FollowUp,
+                        format!("Follow up on: {}", keyword),
+                        question.to_string(),
+                        "Ask me more",
+                        confidence,
+                    )
+                    .with_triggered_by(vec![keyword.to_string()]),
+                );
             }
         }
 
@@ -247,45 +305,86 @@ impl SuggestionEngine {
     }
 
     /// Generate an action suggestion based on detected patterns
-    fn generate_action_suggestion(&self, last_user: &str, history: &[Message]) -> Option<Suggestion> {
+    fn generate_action_suggestion(
+        &self,
+        last_user: &str,
+        history: &[Message],
+    ) -> Option<Suggestion> {
         // Check recent keyword patterns
         let action_triggers = [
-            ("file", "read_file", "Read the file content", "Would you like me to read this file?"),
-            ("directory", "list_dir", "List directory contents", "Should I list the directory contents?"),
-            ("git", "git_status", "Check git status", "Would you like me to check git status?"),
-            ("config", "read_file", "Read config file", "Should I look at the configuration file?"),
-            ("test", "exec", "Run tests", "Would you like me to run the tests?"),
+            (
+                "file",
+                "read_file",
+                "Read the file content",
+                "Would you like me to read this file?",
+            ),
+            (
+                "directory",
+                "list_dir",
+                "List directory contents",
+                "Should I list the directory contents?",
+            ),
+            (
+                "git",
+                "git_status",
+                "Check git status",
+                "Would you like me to check git status?",
+            ),
+            (
+                "config",
+                "read_file",
+                "Read config file",
+                "Should I look at the configuration file?",
+            ),
+            (
+                "test",
+                "exec",
+                "Run tests",
+                "Would you like me to run the tests?",
+            ),
         ];
 
         for (keyword, _action, title, desc) in action_triggers {
-            if last_user.contains(keyword) && self.recent_keywords.get(keyword).copied().unwrap_or(0) >= 1 {
-                return Some(Suggestion::new(
-                    SuggestionType::Action,
-                    title,
-                    desc.to_string(),
-                    "Do it",
-                    0.65,
-                ).with_triggered_by(vec![keyword.to_string()]));
+            if last_user.contains(keyword)
+                && self.recent_keywords.get(keyword).copied().unwrap_or(0) >= 1
+            {
+                return Some(
+                    Suggestion::new(
+                        SuggestionType::Action,
+                        title,
+                        desc.to_string(),
+                        "Do it",
+                        0.65,
+                    )
+                    .with_triggered_by(vec![keyword.to_string()]),
+                );
             }
         }
 
         // If user mentioned files but we haven't seen tool results
         let has_tool_results = history.iter().any(|m| m.role == crate::types::Role::Tool);
         if !has_tool_results && (last_user.contains("file") || last_user.contains("directory")) {
-            return Some(Suggestion::new(
-                SuggestionType::Action,
-                "Explore files",
-                "I can help you read files or list directory contents. Just ask!",
-                "Show me how",
-                0.5,
-            ).with_triggered_by(vec!["file_exploration".to_string()]));
+            return Some(
+                Suggestion::new(
+                    SuggestionType::Action,
+                    "Explore files",
+                    "I can help you read files or list directory contents. Just ask!",
+                    "Show me how",
+                    0.5,
+                )
+                .with_triggered_by(vec!["file_exploration".to_string()]),
+            );
         }
 
         None
     }
 
     /// Generate an information lookup suggestion
-    fn generate_information_suggestion(&self, last_user: &str, last_response: &str) -> Option<Suggestion> {
+    fn generate_information_suggestion(
+        &self,
+        last_user: &str,
+        last_response: &str,
+    ) -> Option<Suggestion> {
         let info_triggers = [
             ("weather", "What's the weather like?"),
             ("news", "Latest news?"),
@@ -295,13 +394,16 @@ impl SuggestionEngine {
 
         for (keyword, question) in info_triggers {
             if last_user.contains(keyword) {
-                return Some(Suggestion::new(
-                    SuggestionType::Information,
-                    format!("Look up {}", keyword),
-                    question.to_string(),
-                    "Search",
-                    0.75,
-                ).with_triggered_by(vec![keyword.to_string()]));
+                return Some(
+                    Suggestion::new(
+                        SuggestionType::Information,
+                        format!("Look up {}", keyword),
+                        question.to_string(),
+                        "Search",
+                        0.75,
+                    )
+                    .with_triggered_by(vec![keyword.to_string()]),
+                );
             }
         }
 
@@ -331,13 +433,16 @@ impl SuggestionEngine {
 
         for (keyword, action) in reminder_triggers {
             if last_user.contains(keyword) {
-                return Some(Suggestion::new(
-                    SuggestionType::Reminder,
-                    "Set a reminder",
-                    format!("Would you like me to {}?", action),
-                    "Create reminder",
-                    0.7,
-                ).with_triggered_by(vec![keyword.to_string()]));
+                return Some(
+                    Suggestion::new(
+                        SuggestionType::Reminder,
+                        "Set a reminder",
+                        format!("Would you like me to {}?", action),
+                        "Create reminder",
+                        0.7,
+                    )
+                    .with_triggered_by(vec![keyword.to_string()]),
+                );
             }
         }
 
@@ -356,13 +461,16 @@ impl SuggestionEngine {
 
         for (keyword, action) in task_triggers {
             if last_user.contains(keyword) {
-                return Some(Suggestion::new(
-                    SuggestionType::Task,
-                    "Create a task",
-                    format!("Would you like me to {}?", action),
-                    "Create task",
-                    0.7,
-                ).with_triggered_by(vec![keyword.to_string()]));
+                return Some(
+                    Suggestion::new(
+                        SuggestionType::Task,
+                        "Create a task",
+                        format!("Would you like me to {}?", action),
+                        "Create task",
+                        0.7,
+                    )
+                    .with_triggered_by(vec![keyword.to_string()]),
+                );
             }
         }
 
@@ -445,7 +553,8 @@ mod tests {
             "Read the file",
             "Read",
             0.8,
-        ).with_action(serde_json::json!({"path": "/tmp/test.txt"}));
+        )
+        .with_action(serde_json::json!({"path": "/tmp/test.txt"}));
 
         assert!(suggestion.action_data.is_some());
     }
@@ -476,7 +585,10 @@ mod tests {
 
         let suggestion = engine.generate_follow_up("I found a bug", &history);
         assert!(suggestion.is_some());
-        assert_eq!(suggestion.unwrap().suggestion_type, SuggestionType::FollowUp);
+        assert_eq!(
+            suggestion.unwrap().suggestion_type,
+            SuggestionType::FollowUp
+        );
     }
 
     #[test]

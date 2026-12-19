@@ -137,12 +137,12 @@ impl ContextAdvisor {
         self.turn_count += 1;
         self.last_utilization = utilization_pct;
         self.total_tokens_processed += total_tokens;
-        
+
         // Check for high utilization pattern
         if utilization_pct >= 80.0 {
             self.record_pattern(PatternType::HighUtilization);
         }
-        
+
         // Check for context bloating (rapid increase in tokens)
         if self.turn_count > 1 && utilization_pct > self.last_utilization + 20.0 {
             self.record_pattern(PatternType::ContextBloating);
@@ -151,31 +151,44 @@ impl ContextAdvisor {
 
     /// Update advisor with health report data - comprehensive integration
     /// This method hooks up all the pattern detection methods that were previously unused
-    pub fn update_with_health_data(&mut self, report: &crate::agent::context_health::ContextHealthReport, message_count: usize) {
+    pub fn update_with_health_data(
+        &mut self,
+        report: &crate::agent::context_health::ContextHealthReport,
+        message_count: usize,
+    ) {
         // Basic turn tracking
-        self.record_turn(report.composition.utilization_pct, report.composition.total_tokens);
-        
+        self.record_turn(
+            report.composition.utilization_pct,
+            report.composition.total_tokens,
+        );
+
         // Track compression events (truncation/summarization) from health stats
-        let truncation_delta = report.stats.truncation_count.saturating_sub(self.last_truncation_count);
-        let summarization_delta = report.stats.summarization_count.saturating_sub(self.last_summarization_count);
-        
+        let truncation_delta = report
+            .stats
+            .truncation_count
+            .saturating_sub(self.last_truncation_count);
+        let summarization_delta = report
+            .stats
+            .summarization_count
+            .saturating_sub(self.last_summarization_count);
+
         // Record each new truncation event
         for _ in 0..truncation_delta {
             self.record_compression();
         }
-        
+
         // Record each new summarization event (inefficient if happening frequently)
         for _ in 0..summarization_delta {
             self.record_inefficient_summarization();
         }
-        
+
         // Update tracking state
         self.last_truncation_count = report.stats.truncation_count;
         self.last_summarization_count = report.stats.summarization_count;
-        
+
         // Track large system prompt
         self.record_large_system_prompt(report.composition.system_prompt_tokens);
-        
+
         // Track session length
         self.check_session_length(message_count);
     }
@@ -183,7 +196,7 @@ impl ContextAdvisor {
     /// Record a compression event (truncation or summarization)
     pub fn record_compression(&mut self) {
         self.compression_count += 1;
-        
+
         // Frequent truncation pattern
         if self.turn_count > 0 {
             let compression_rate = self.compression_count as f32 / self.turn_count as f32;
@@ -205,12 +218,15 @@ impl ContextAdvisor {
             existing.count += 1;
             existing.last_seen = now;
         } else {
-            self.patterns.insert(pattern_type, DetectedPattern {
+            self.patterns.insert(
                 pattern_type,
-                count: 1,
-                first_seen: now,
-                last_seen: now,
-            });
+                DetectedPattern {
+                    pattern_type,
+                    count: 1,
+                    first_seen: now,
+                    last_seen: now,
+                },
+            );
         }
     }
 
@@ -345,7 +361,8 @@ impl ContextAdvisor {
 
         // Sort by severity (highest first) then by timestamp (newest first)
         advice_list.sort_by(|a, b| {
-            b.severity.cmp(&a.severity)
+            b.severity
+                .cmp(&a.severity)
                 .then_with(|| b.timestamp.cmp(&a.timestamp))
         });
 
@@ -370,7 +387,11 @@ impl ContextAdvisor {
             current_utilization: self.last_utilization,
             active_patterns: self.patterns.len(),
             advice_count: self.generate_advice().len(),
-            patterns: self.patterns.iter().map(|(k, v)| (format!("{:?}", k), v.count)).collect(),
+            patterns: self
+                .patterns
+                .iter()
+                .map(|(k, v)| (format!("{:?}", k), v.count))
+                .collect(),
         }
     }
 }
@@ -402,7 +423,7 @@ mod tests {
     fn test_frequent_truncation_advice() {
         let mut advisor = ContextAdvisor::new();
         advisor.set_session("test".to_string());
-        
+
         // Simulate 5 turns with 3 truncations
         for _ in 0..5 {
             advisor.record_turn(30.0, 5000);
@@ -410,7 +431,7 @@ mod tests {
         advisor.record_compression();
         advisor.record_compression();
         advisor.record_compression();
-        
+
         let advice = advisor.generate_advice();
         assert!(!advice.is_empty());
         assert!(advice.iter().any(|a| a.title.contains("频繁")));
@@ -420,9 +441,9 @@ mod tests {
     fn test_high_utilization_advice() {
         let mut advisor = ContextAdvisor::new();
         advisor.set_session("test".to_string());
-        
+
         advisor.record_turn(92.0, 170000);
-        
+
         let advice = advisor.generate_advice();
         assert!(!advice.is_empty());
         assert!(advice.iter().any(|a| a.severity == 3));
@@ -432,9 +453,9 @@ mod tests {
     fn test_session_length_advice() {
         let mut advisor = ContextAdvisor::new();
         advisor.set_session("test".to_string());
-        
+
         advisor.check_session_length(60);
-        
+
         let advice = advisor.generate_advice();
         assert!(!advice.is_empty());
         assert!(advice.iter().any(|a| a.title.contains("过长")));
@@ -444,10 +465,10 @@ mod tests {
     fn test_advice_sorted_by_severity() {
         let mut advisor = ContextAdvisor::new();
         advisor.set_session("test".to_string());
-        
+
         advisor.record_turn(92.0, 170000);
         advisor.record_compression();
-        
+
         let advice = advisor.generate_advice();
         if advice.len() >= 2 {
             assert!(advice[0].severity >= advice[1].severity);
@@ -459,9 +480,9 @@ mod tests {
         let mut advisor = ContextAdvisor::new();
         advisor.set_session("session1".to_string());
         advisor.record_turn(50.0, 10000);
-        
+
         advisor.set_session("session2".to_string());
-        
+
         let stats = advisor.get_stats();
         assert_eq!(stats.turn_count, 0);
         assert_eq!(stats.compression_count, 0);

@@ -4,11 +4,11 @@
 //! Notes are injected into the agent's context as part of the system prompt.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use parking_lot::RwLock;
 use uuid::Uuid;
 
 /// A note attached to a session
@@ -167,9 +167,12 @@ impl SessionNotesManager {
             let path = entry.path();
             if path.extension().map(|e| e == "json").unwrap_or(false) {
                 if let Ok(content) = fs::read_to_string(&path) {
-                    if let Ok(session_notes) = serde_json::from_str::<HashMap<String, SessionNote>>(&content) {
+                    if let Ok(session_notes) =
+                        serde_json::from_str::<HashMap<String, SessionNote>>(&content)
+                    {
                         if !session_notes.is_empty() {
-                            let session_id = session_notes.values().next().map(|n| n.session_id.clone());
+                            let session_id =
+                                session_notes.values().next().map(|n| n.session_id.clone());
                             if let Some(sid) = session_id {
                                 let mut notes = self.notes.write();
                                 notes.insert(sid, session_notes);
@@ -235,7 +238,8 @@ impl SessionNotesManager {
     /// List all notes for a session
     pub fn list(&self, session_id: &str) -> Vec<SessionNote> {
         let notes = self.notes.read();
-        notes.get(session_id)
+        notes
+            .get(session_id)
             .map(|s| {
                 let mut all: Vec<_> = s.values().cloned().collect();
                 // Sort: pinned first, then by updated_at descending
@@ -253,11 +257,19 @@ impl SessionNotesManager {
 
     /// List summaries for a session (lighter weight)
     pub fn list_summaries(&self, session_id: &str) -> Vec<SessionNoteSummary> {
-        self.list(session_id).iter().map(SessionNoteSummary::from).collect()
+        self.list(session_id)
+            .iter()
+            .map(SessionNoteSummary::from)
+            .collect()
     }
 
     /// Update a note
-    pub fn update(&self, session_id: &str, note_id: &str, update: SessionNoteUpdate) -> Option<SessionNote> {
+    pub fn update(
+        &self,
+        session_id: &str,
+        note_id: &str,
+        update: SessionNoteUpdate,
+    ) -> Option<SessionNote> {
         let mut notes = self.notes.write();
         if let Some(session_notes) = notes.get_mut(session_id) {
             if let Some(note) = session_notes.get_mut(note_id) {
@@ -309,7 +321,10 @@ impl SessionNotesManager {
     #[allow(dead_code)]
     pub fn has_notes(&self, session_id: &str) -> bool {
         let notes = self.notes.read();
-        notes.get(session_id).map(|s| !s.is_empty()).unwrap_or(false)
+        notes
+            .get(session_id)
+            .map(|s| !s.is_empty())
+            .unwrap_or(false)
     }
 
     /// Count notes for a session
@@ -329,7 +344,9 @@ impl SessionNotesManager {
 
         let mut parts = Vec::new();
         parts.push("## Session Notes\n".to_string());
-        parts.push("The following notes are from previous interactions in this session:\n".to_string());
+        parts.push(
+            "The following notes are from previous interactions in this session:\n".to_string(),
+        );
 
         for note in &notes {
             let pinned_marker = if note.pinned { "📌 " } else { "" };
@@ -344,7 +361,11 @@ impl SessionNotesManager {
                 note.created_at.format("%Y-%m-%d"),
                 tags_str,
                 note.content,
-                if note.content.ends_with('\n') { "" } else { "\n" }
+                if note.content.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                }
             ));
         }
 
@@ -387,7 +408,8 @@ mod tests {
 
     #[test]
     fn test_session_note_with_tags() {
-        let note = SessionNote::new("session1", "Tagged note").with_tags(vec!["important".to_string(), "review".to_string()]);
+        let note = SessionNote::new("session1", "Tagged note")
+            .with_tags(vec!["important".to_string(), "review".to_string()]);
         assert_eq!(note.tags, vec!["important", "review"]);
     }
 
@@ -419,7 +441,10 @@ mod tests {
         let note = manager.add("session1", "Test note");
         assert_eq!(note.content, "Test note");
         assert_eq!(manager.count("session1"), 1);
-        assert_eq!(manager.get("session1", &note.id).unwrap().content, "Test note");
+        assert_eq!(
+            manager.get("session1", &note.id).unwrap().content,
+            "Test note"
+        );
     }
 
     #[test]
@@ -428,7 +453,14 @@ mod tests {
         manager.add("session1", "Note 1");
         let pinned = manager.add("session1", "Pinned note");
         // Manually pin it
-        manager.update("session1", &pinned.id, SessionNoteUpdate { pinned: Some(true), ..Default::default() });
+        manager.update(
+            "session1",
+            &pinned.id,
+            SessionNoteUpdate {
+                pinned: Some(true),
+                ..Default::default()
+            },
+        );
         manager.add("session1", "Note 3");
 
         let notes = manager.list("session1");
@@ -452,7 +484,14 @@ mod tests {
 
         manager.add("session1", "First note");
         let pinned = manager.add("session1", "Important note");
-        manager.update("session1", &pinned.id, SessionNoteUpdate { pinned: Some(true), ..Default::default() });
+        manager.update(
+            "session1",
+            &pinned.id,
+            SessionNoteUpdate {
+                pinned: Some(true),
+                ..Default::default()
+            },
+        );
 
         let prompt = manager.to_system_prompt_addition("session1").unwrap();
         assert!(prompt.contains("Session Notes"));

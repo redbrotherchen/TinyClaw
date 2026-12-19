@@ -56,7 +56,12 @@ impl SummarizerConfig {
     }
 
     /// Update configuration with new values
-    pub fn update(&mut self, min_messages: Option<usize>, token_threshold: Option<usize>, enabled: Option<bool>) {
+    pub fn update(
+        &mut self,
+        min_messages: Option<usize>,
+        token_threshold: Option<usize>,
+        enabled: Option<bool>,
+    ) {
         if let Some(mm) = min_messages {
             self.min_messages = mm;
         }
@@ -125,17 +130,15 @@ impl SummaryHistory {
     pub fn add_entry(&mut self, session_id: &str, summary: &ContextSummary) {
         let mut entry = SummaryHistoryEntry::from(summary);
         entry.session_id = session_id.to_string();
-        
+
         self.entries.push(entry);
         self.total_summaries += 1;
         self.total_messages_summarized += summary.messages_summarized;
-        
+
         // Update average compression ratio
-        let total_ratio: f32 = self.entries.iter()
-            .map(|e| e.compression_ratio)
-            .sum();
+        let total_ratio: f32 = self.entries.iter().map(|e| e.compression_ratio).sum();
         self.avg_compression_ratio = total_ratio / self.entries.len() as f32;
-        
+
         // Keep only last 1000 entries
         if self.entries.len() > 1000 {
             self.entries.remove(0);
@@ -149,7 +152,10 @@ impl SummaryHistory {
 
     /// Get entries for a specific session
     pub fn for_session(&self, session_id: &str) -> Vec<&SummaryHistoryEntry> {
-        self.entries.iter().filter(|e| e.session_id == session_id).collect()
+        self.entries
+            .iter()
+            .filter(|e| e.session_id == session_id)
+            .collect()
     }
 }
 
@@ -172,7 +178,7 @@ impl SummaryHistoryManager {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("tiny_claw")
             .join("summary_history");
-        
+
         Self::with_path(path)
     }
 
@@ -210,7 +216,7 @@ impl SummaryHistoryManager {
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::create_dir_all(&self.base_path);
-        
+
         let path = self.base_path.join("history.json");
         let history = self.history.read();
         if let Ok(content) = serde_json::to_string_pretty(&*history) {
@@ -235,12 +241,22 @@ impl SummaryHistoryManager {
 
     /// Get recent entries
     pub fn recent(&self, limit: usize) -> Vec<SummaryHistoryEntry> {
-        self.history.read().recent_entries(limit).into_iter().cloned().collect()
+        self.history
+            .read()
+            .recent_entries(limit)
+            .into_iter()
+            .cloned()
+            .collect()
     }
 
     /// Get entries for a session
     pub fn for_session(&self, session_id: &str) -> Vec<SummaryHistoryEntry> {
-        self.history.read().for_session(session_id).into_iter().cloned().collect()
+        self.history
+            .read()
+            .for_session(session_id)
+            .into_iter()
+            .cloned()
+            .collect()
     }
 
     /// Get statistics
@@ -250,7 +266,9 @@ impl SummaryHistoryManager {
             total_summaries: history.total_summaries,
             total_messages_summarized: history.total_messages_summarized,
             avg_compression_ratio: history.avg_compression_ratio,
-            sessions_count: history.entries.iter()
+            sessions_count: history
+                .entries
+                .iter()
                 .map(|e| e.session_id.clone())
                 .collect::<std::collections::HashSet<_>>()
                 .len(),
@@ -300,7 +318,7 @@ impl ContextSummary {
     ) -> Self {
         // Estimate tokens in summary (~4 chars per token for English)
         let summary_tokens = summary.len() / 4;
-        
+
         Self {
             summary,
             messages_summarized,
@@ -323,9 +341,10 @@ impl ContextSummary {
 
     /// Convert to a system prompt section
     pub fn to_system_prompt(&self) -> String {
-        let mut parts = vec![
-            format!("## Conversation Summary ({} messages compressed)", self.messages_summarized),
-        ];
+        let mut parts = vec![format!(
+            "## Conversation Summary ({} messages compressed)",
+            self.messages_summarized
+        )];
 
         if !self.topics.is_empty() {
             parts.push(format!("Topics: {}", self.topics.join(", ")));
@@ -358,7 +377,10 @@ pub struct ContextSummarizer {
 impl ContextSummarizer {
     /// Create a new context summarizer
     pub fn new(config: SummarizerConfig, agent: Arc<Agent>) -> Self {
-        Self { config: parking_lot::RwLock::new(config), agent }
+        Self {
+            config: parking_lot::RwLock::new(config),
+            agent,
+        }
     }
 
     /// Create with default config
@@ -372,11 +394,18 @@ impl ContextSummarizer {
     }
 
     /// Update the configuration
-    pub fn update_config(&self, min_messages: Option<usize>, token_threshold: Option<usize>, enabled: Option<bool>) {
+    pub fn update_config(
+        &self,
+        min_messages: Option<usize>,
+        token_threshold: Option<usize>,
+        enabled: Option<bool>,
+    ) {
         let mut config = self.config.write();
         config.update(min_messages, token_threshold, enabled);
-        info!("Summarizer config updated: min_msgs={}, threshold={}, enabled={}",
-              config.min_messages, config.token_threshold, config.enabled);
+        info!(
+            "Summarizer config updated: min_msgs={}, threshold={}, enabled={}",
+            config.min_messages, config.token_threshold, config.enabled
+        );
     }
 
     /// Check if summarization should be triggered
@@ -406,7 +435,7 @@ impl ContextSummarizer {
 
         // Messages to summarize (excluding recent ones we want to keep)
         let to_summarize = &messages[..messages.len() - keep_recent];
-        
+
         if to_summarize.is_empty() {
             return Ok(None);
         }
@@ -419,7 +448,7 @@ impl ContextSummarizer {
 
         // Build the summarization prompt
         let conversation_text = self.format_messages_for_summary(to_summarize);
-        
+
         let summary_prompt = self.build_summary_prompt(&conversation_text);
 
         // Use the agent to generate summary
@@ -430,9 +459,7 @@ impl ContextSummarizer {
         let (topics, decisions, tools) = self.extract_structured_info(&summary_text, to_summarize);
 
         // Calculate original token estimate
-        let original_tokens = to_summarize.iter()
-            .map(|m| m.content.len() / 4)
-            .sum();
+        let original_tokens = to_summarize.iter().map(|m| m.content.len() / 4).sum();
 
         let summary = ContextSummary::new(
             summary_text,
@@ -518,7 +545,7 @@ CONVERSATION TO SUMMARIZE:
         // Parse the structured sections
         for line in summary_text.lines() {
             let line = line.trim();
-            
+
             // Parse TOPICS
             if line.starts_with("TOPICS:") {
                 let topics_str = line.strip_prefix("TOPICS:").unwrap_or("");
@@ -528,7 +555,7 @@ CONVERSATION TO SUMMARIZE:
                     .filter(|s| !s.is_empty())
                     .collect();
             }
-            
+
             // Parse DECISIONS
             if line.starts_with("- ") {
                 let decision = line.strip_prefix("- ").unwrap_or(line);
@@ -536,7 +563,7 @@ CONVERSATION TO SUMMARIZE:
                     decisions.push(decision.to_string());
                 }
             }
-            
+
             // Parse TOOLS
             if line.starts_with("TOOLS:") {
                 let tools_str = line.strip_prefix("TOOLS:").unwrap_or("");
@@ -549,8 +576,20 @@ CONVERSATION TO SUMMARIZE:
         }
 
         // Also extract tool names from the summary if mentioned in narrative
-        let tool_keywords = ["read_file", "write_file", "exec", "http_request", "list_dir", 
-                            "grep", "find", "glob", "cp", "mv", "rm", "cat"];
+        let tool_keywords = [
+            "read_file",
+            "write_file",
+            "exec",
+            "http_request",
+            "list_dir",
+            "grep",
+            "find",
+            "glob",
+            "cp",
+            "mv",
+            "rm",
+            "cat",
+        ];
         for tool in tool_keywords {
             if summary_text.contains(tool) && !tools.contains(&tool.to_string()) {
                 tools.push(tool.to_string());
@@ -599,7 +638,7 @@ mod tests {
         );
 
         let prompt = summary.to_system_prompt();
-        
+
         assert!(prompt.contains("Conversation Summary"));
         assert!(prompt.contains("5 messages compressed"));
         assert!(prompt.contains("rust"));
@@ -609,7 +648,7 @@ mod tests {
     #[test]
     fn test_summarizer_config_defaults() {
         let config = SummarizerConfig::default();
-        
+
         assert!(config.enabled);
         assert_eq!(config.min_messages, 10);
         assert_eq!(config.token_threshold, 100_000);
@@ -659,14 +698,22 @@ We discussed async programming in Rust."#;
             let line = line.trim();
             if line.starts_with("TOPICS:") {
                 let t = line.strip_prefix("TOPICS:").unwrap_or("");
-                topics = t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                topics = t
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
             if line.starts_with("- ") {
                 decisions.push(line.strip_prefix("- ").unwrap_or(line).to_string());
             }
             if line.starts_with("TOOLS:") {
                 let t = line.strip_prefix("TOOLS:").unwrap_or("");
-                tools = t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                tools = t
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
         }
 

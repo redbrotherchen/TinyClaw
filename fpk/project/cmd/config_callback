@@ -1,0 +1,11 @@
+#!/bin/bash
+
+# TinyClaw 的 HTTP 端口由生命周期脚本通过 TINYCLAW_HTTP_PORT 环境变量注入，
+# config.json 中无需写入 launcher_port，故此处无需改动配置文件。
+PORT="${launcher_port:-}"
+if [ -z "${PORT}" ]; then
+    echo "未提供 launcher_port，使用默认端口 18801" > "${TRIM_TEMP_LOGFILE}"
+else
+    echo "Web 控制台端口: ${PORT}（由 TINYCLAW_HTTP_PORT 注入）" > "${TRIM_TEMP_LOGFILE}"
+fi
+exit 0

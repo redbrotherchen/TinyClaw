@@ -14,10 +14,10 @@
 //! external AI API calls.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use parking_lot::RwLock;
 
 /// Maximum facts to keep per category
 const MAX_FACTS_PER_CATEGORY: usize = 50;
@@ -107,7 +107,7 @@ impl MemoryFact {
         let id = uuid::Uuid::new_v4().to_string();
         let now = Utc::now();
         let keywords = Self::extract_keywords(&content);
-        
+
         Self {
             id,
             content,
@@ -128,10 +128,14 @@ impl MemoryFact {
             .filter(|w| w.len() > 3)
             .map(|w| w.to_lowercase())
             .collect();
-        
+
         // Deduplicate and limit
-        let unique: Vec<String> = words.into_iter().collect::<std::collections::HashSet<_>>()
-            .into_iter().take(10).collect();
+        let unique: Vec<String> = words
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .take(10)
+            .collect();
         unique
     }
 
@@ -147,24 +151,26 @@ impl MemoryFact {
         if self.content.to_lowercase().contains(&query_lower) {
             return true;
         }
-        
+
         // Check against keywords - all query words must match at least one keyword
         let query_words: Vec<&str> = query_lower.split_whitespace().collect();
         if query_words.is_empty() {
             return false;
         }
-        
+
         // For each query word, check if it matches any keyword
         for query_word in &query_words {
             let word_matches = self.keywords.iter().any(|keyword| {
-                keyword == query_word || keyword.contains(query_word) || query_word.contains(keyword)
+                keyword == query_word
+                    || keyword.contains(query_word)
+                    || query_word.contains(keyword)
             });
             if !word_matches {
                 // This query word doesn't match any keyword - fail
                 return false;
             }
         }
-        
+
         // All query words matched
         true
     }
@@ -303,7 +309,7 @@ impl MemoryManager {
                 }
             }
         }
-        
+
         // Also load last decay check time
         let check_path = self.base_path.join("last_decay_check.json");
         if check_path.exists() {
@@ -325,7 +331,7 @@ impl MemoryManager {
             }
             let _ = std::fs::write(&path, content);
         }
-        
+
         let last_check = *self.last_decay_check.read();
         let path = self.base_path.join("last_decay_check.json");
         if let Ok(content) = serde_json::to_string(&last_check) {
@@ -337,19 +343,19 @@ impl MemoryManager {
     pub fn add_fact(&self, fact: MemoryFact) {
         let mut facts = self.facts.write();
         let category = fact.category.clone();
-        
+
         // Get or create the category vec
         let category_facts = facts.entry(category.clone()).or_default();
-        
+
         // Add the new fact
         category_facts.push(fact);
-        
+
         // Sort by importance (descending) and limit size
         category_facts.sort_by(|a, b| b.importance.partial_cmp(&a.importance).unwrap());
         category_facts.truncate(MAX_FACTS_PER_CATEGORY);
-        
+
         drop(facts);
-        
+
         // Persist
         self.save_category(&category);
     }
@@ -392,24 +398,27 @@ impl MemoryManager {
         // Group by category
         let mut by_category: HashMap<FactCategory, Vec<MemoryFact>> = HashMap::new();
         for fact in new_facts {
-            by_category.entry(fact.category.clone()).or_default().push(fact);
+            by_category
+                .entry(fact.category.clone())
+                .or_default()
+                .push(fact);
         }
-        
+
         // Add each category
         for (category, mut facts) in by_category {
             let mut all_facts = self.facts.write();
             let category_facts = all_facts.entry(category.clone()).or_default();
             category_facts.append(&mut facts);
-            
+
             // Sort and limit
             category_facts.sort_by(|a, b| b.importance.partial_cmp(&a.importance).unwrap());
             category_facts.truncate(MAX_FACTS_PER_CATEGORY);
-            
+
             // Persist each category after modifying
             drop(all_facts);
             self.save_category(&category);
         }
-        
+
         // Note: all_facts guard is dropped at end of each iteration
     }
 
@@ -417,7 +426,7 @@ impl MemoryManager {
     pub fn search(&self, query: &str) -> Vec<MemoryFact> {
         let facts = self.facts.read();
         let mut results: Vec<&MemoryFact> = Vec::new();
-        
+
         for category_facts in facts.values() {
             for fact in category_facts {
                 if !fact.is_expired() && fact.matches_query(query) {
@@ -425,13 +434,13 @@ impl MemoryManager {
                 }
             }
         }
-        
+
         // Sort by importance
         results.sort_by(|a, b| b.importance.partial_cmp(&a.importance).unwrap());
-        
+
         // Limit results
         results.truncate(20);
-        
+
         results.into_iter().cloned().collect()
     }
 
@@ -439,7 +448,8 @@ impl MemoryManager {
     #[allow(dead_code)]
     pub fn get_by_category(&self, category: &FactCategory) -> Vec<MemoryFact> {
         let facts = self.facts.read();
-        facts.get(category)
+        facts
+            .get(category)
             .map(|v| v.iter().filter(|f| !f.is_expired()).cloned().collect())
             .unwrap_or_default()
     }
@@ -448,7 +458,7 @@ impl MemoryManager {
     pub fn get_for_session(&self, session_id: &str, limit: usize) -> Vec<MemoryFact> {
         let facts = self.facts.read();
         let mut results: Vec<&MemoryFact> = Vec::new();
-        
+
         for category_facts in facts.values() {
             for fact in category_facts {
                 if !fact.is_expired() {
@@ -459,14 +469,14 @@ impl MemoryManager {
                 }
             }
         }
-        
+
         // Sort by importance and recency
         results.sort_by(|a, b| {
             let a_score = a.importance + (a.created_at.timestamp() as f32 / 1_000_000.0);
             let b_score = b.importance + (b.created_at.timestamp() as f32 / 1_000_000.0);
             b_score.partial_cmp(&a_score).unwrap()
         });
-        
+
         results.truncate(limit);
         results.into_iter().cloned().collect()
     }
@@ -475,7 +485,7 @@ impl MemoryManager {
     pub fn list_all(&self) -> Vec<MemoryFactSummary> {
         let facts = self.facts.read();
         let mut all: Vec<_> = Vec::new();
-        
+
         for category_facts in facts.values() {
             for fact in category_facts {
                 if !fact.is_expired() {
@@ -483,13 +493,14 @@ impl MemoryManager {
                 }
             }
         }
-        
+
         // Sort by category and importance
         all.sort_by(|a, b| {
-            a.category.cmp(&b.category)
+            a.category
+                .cmp(&b.category)
                 .then(b.importance.partial_cmp(&a.importance).unwrap())
         });
-        
+
         all
     }
 
@@ -498,11 +509,11 @@ impl MemoryManager {
     pub fn delete_fact(&self, fact_id: &str) -> bool {
         let categories_to_save: Vec<FactCategory>;
         let mut found = false;
-        
+
         {
             let mut facts = self.facts.write();
             let mut to_save: Vec<FactCategory> = Vec::new();
-            
+
             for (category, category_facts) in facts.iter_mut() {
                 if let Some(pos) = category_facts.iter().position(|f| f.id == fact_id) {
                     category_facts.remove(pos);
@@ -511,14 +522,14 @@ impl MemoryManager {
                     break;
                 }
             }
-            
+
             categories_to_save = to_save;
         }
-        
+
         for category in categories_to_save {
             self.save_category(&category);
         }
-        
+
         found
     }
 
@@ -533,11 +544,11 @@ impl MemoryManager {
     #[allow(dead_code)]
     pub fn cleanup_expired(&self) {
         let categories_to_save: Vec<FactCategory>;
-        
+
         {
             let mut facts = self.facts.write();
             let mut to_save: Vec<FactCategory> = Vec::new();
-            
+
             for (category, category_facts) in facts.iter_mut() {
                 let original_len = category_facts.len();
                 category_facts.retain(|f| !f.is_expired());
@@ -545,10 +556,10 @@ impl MemoryManager {
                     to_save.push(category.clone());
                 }
             }
-            
+
             categories_to_save = to_save;
         }
-        
+
         for category in categories_to_save {
             self.save_category(&category);
         }
@@ -559,11 +570,11 @@ impl MemoryManager {
     /// This should be called periodically (e.g., weekly).
     pub fn decay_facts(&self) -> u32 {
         let now = Utc::now();
-        
+
         // Check if enough time has passed since last decay
         let last_check = *self.last_decay_check.read();
         let elapsed = now.signed_duration_since(last_check);
-        
+
         // Only decay if enough time has passed (minimum DECAY_INTERVAL_SECS apart)
         if elapsed.num_seconds() < DECAY_INTERVAL_SECS {
             tracing::debug!(
@@ -573,45 +584,45 @@ impl MemoryManager {
             );
             return 0;
         }
-        
+
         let mut removed_count: u32 = 0;
         let categories_to_save: Vec<FactCategory>;
-        
+
         {
             let mut facts = self.facts.write();
             let mut to_save: Vec<FactCategory> = Vec::new();
-            
+
             for (category, category_facts) in facts.iter_mut() {
                 let mut modified = false;
-                
+
                 // First apply decay to all facts
                 for fact in category_facts.iter_mut() {
                     // Skip facts that are already low importance (don't decay further)
                     if fact.importance > MIN_IMPORTANCE_THRESHOLD {
                         fact.importance *= DECAY_RATE;
                         modified = true;
-                        
+
                         // If now below threshold, mark for removal
                         if fact.importance < MIN_IMPORTANCE_THRESHOLD {
                             // We'll remove these after the loop
                         }
                     }
                 }
-                
+
                 // Remove facts below threshold
                 let original_len = category_facts.len();
                 category_facts.retain(|f| f.importance >= MIN_IMPORTANCE_THRESHOLD);
                 let new_len = category_facts.len();
                 removed_count += (original_len - new_len) as u32;
-                
+
                 if original_len != new_len || modified {
                     to_save.push(category.clone());
                 }
             }
-            
+
             categories_to_save = to_save;
         }
-        
+
         // Update stats and timestamp
         {
             let mut stats = self.decay_stats.write();
@@ -619,21 +630,21 @@ impl MemoryManager {
             stats.facts_decayed += removed_count;
             stats.last_decay_at = Some(now);
         }
-        
+
         *self.last_decay_check.write() = now;
-        
+
         // Persist changes
         for category in &categories_to_save {
             self.save_category(category);
         }
         self.save_decay_stats();
-        
+
         tracing::info!(
             decay_cycles = self.decay_stats.read().decay_cycles,
             facts_removed = removed_count,
             "Memory decay cycle completed"
         );
-        
+
         removed_count
     }
 
@@ -648,11 +659,11 @@ impl MemoryManager {
         let now = Utc::now();
         let last_check = *self.last_decay_check.read();
         let elapsed = now.signed_duration_since(last_check);
-        
+
         if elapsed.num_seconds() < DECAY_INTERVAL_SECS {
             return false;
         }
-        
+
         self.decay_facts();
         true
     }
@@ -661,7 +672,10 @@ impl MemoryManager {
     #[allow(dead_code)]
     pub fn count(&self) -> usize {
         let facts = self.facts.read();
-        facts.values().map(|v| v.iter().filter(|f| !f.is_expired()).count()).sum()
+        facts
+            .values()
+            .map(|v| v.iter().filter(|f| !f.is_expired()).count())
+            .sum()
     }
 
     /// Generate a context prompt from relevant memories
@@ -670,14 +684,11 @@ impl MemoryManager {
         if facts.is_empty() {
             return String::new();
         }
-        
+
         let relevant: Vec<_> = facts.into_iter().take(max_facts).collect();
         let lines: Vec<String> = relevant.iter().map(|f| f.to_prompt()).collect();
-        
-        format!(
-            "\n\n## Relevant Memory\n{}\n",
-            lines.join("\n")
-        )
+
+        format!("\n\n## Relevant Memory\n{}\n", lines.join("\n"))
     }
 
     /// Generate a context prompt from session memories
@@ -686,13 +697,10 @@ impl MemoryManager {
         if facts.is_empty() {
             return String::new();
         }
-        
+
         let lines: Vec<String> = facts.iter().map(|f| f.to_prompt()).collect();
-        
-        format!(
-            "\n\n## Session Memory\n{}\n",
-            lines.join("\n")
-        )
+
+        format!("\n\n## Session Memory\n{}\n", lines.join("\n"))
     }
 }
 
@@ -764,7 +772,7 @@ mod tests {
         let manager = MemoryManager::with_path(setup_test_memory());
         let fact = create_test_fact();
         manager.add_fact(fact);
-        
+
         let results = manager.search("dark mode");
         assert!(!results.is_empty());
         assert!(results[0].content.contains("dark mode"));
@@ -775,7 +783,7 @@ mod tests {
         let manager = MemoryManager::with_path(setup_test_memory());
         let fact = create_test_fact();
         manager.add_fact(fact);
-        
+
         let results = manager.search("light mode");
         assert!(results.is_empty());
     }
@@ -785,10 +793,10 @@ mod tests {
         let manager = MemoryManager::with_path(setup_test_memory());
         let fact = create_test_fact();
         manager.add_fact(fact);
-        
+
         let session_facts = manager.get_for_session("session1", 10);
         assert!(!session_facts.is_empty());
-        
+
         let other_session = manager.get_for_session("other_session", 10);
         // Should only have high importance facts
         assert!(other_session.iter().all(|f| f.importance >= 0.8));
@@ -800,10 +808,10 @@ mod tests {
         let fact = create_test_fact();
         let id = fact.id.clone();
         manager.add_fact(fact);
-        
+
         assert!(manager.delete_fact(&id));
         assert!(manager.search("dark mode").is_empty());
-        
+
         // Deleting non-existent should return false
         assert!(!manager.delete_fact("non-existent-id"));
     }
@@ -813,7 +821,7 @@ mod tests {
         let manager = MemoryManager::with_path(setup_test_memory());
         let fact = create_test_fact();
         manager.add_fact(fact);
-        
+
         let prompt = manager.generate_context_prompt("dark mode", 5);
         assert!(!prompt.is_empty());
         assert!(prompt.contains("dark mode"));
@@ -825,7 +833,7 @@ mod tests {
         let manager = MemoryManager::with_path(setup_test_memory());
         let fact = create_test_fact();
         manager.add_fact(fact);
-        
+
         let prompt = manager.generate_session_prompt("session1", 5);
         assert!(!prompt.is_empty());
         assert!(prompt.contains("Session Memory"));
@@ -836,7 +844,7 @@ mod tests {
         let cat = FactCategory::Technical;
         let serialized = cat.as_str();
         assert_eq!(serialized, "technical");
-        
+
         let deserialized = FactCategory::from_str("technical");
         assert_eq!(deserialized, FactCategory::Technical);
     }
@@ -844,7 +852,7 @@ mod tests {
     #[test]
     fn test_list_all() {
         let manager = MemoryManager::with_path(setup_test_memory());
-        
+
         let fact1 = MemoryFact::new(
             "Fact 1".to_string(),
             FactCategory::UserPreference,
@@ -857,10 +865,10 @@ mod tests {
             "session1".to_string(),
             0.9,
         );
-        
+
         manager.add_fact(fact1);
         manager.add_fact(fact2);
-        
+
         let all = manager.list_all();
         assert_eq!(all.len(), 2);
     }
@@ -877,7 +885,7 @@ mod tests {
     #[test]
     fn test_decay_removes_low_importance_facts() {
         let manager = MemoryManager::with_path(setup_test_memory());
-        
+
         // Add a fact with very low importance
         let fact = MemoryFact::new(
             "Low importance fact".to_string(),
@@ -886,15 +894,15 @@ mod tests {
             0.05, // Very low importance - below MIN_IMPORTANCE_THRESHOLD (0.1)
         );
         manager.add_fact(fact);
-        
+
         // Count should be 1 before decay
         assert_eq!(manager.count(), 1);
-        
+
         // Run decay - it should remove this fact
         // Note: We need to time-travel or just verify the decay happens
         // Since DECAY_INTERVAL_SECS is 7 days, we can't easily test in normal flow
         // But we can directly call decay_facts by manipulating the internal state
-        
+
         // For this test, we'll just verify try_decay returns false when interval not met
         let result = manager.try_decay();
         assert!(!result); // Not enough time has passed
@@ -903,7 +911,7 @@ mod tests {
     #[test]
     fn test_decay_skips_when_not_enough_time() {
         let manager = MemoryManager::with_path(setup_test_memory());
-        
+
         // Add a fact
         let fact = MemoryFact::new(
             "Test fact".to_string(),
@@ -912,11 +920,11 @@ mod tests {
             0.8,
         );
         manager.add_fact(fact);
-        
+
         // First try_decay should return false (not enough time passed since init)
         let result = manager.try_decay();
         assert!(!result);
-        
+
         // Facts should still be there
         assert_eq!(manager.count(), 1);
     }
@@ -924,7 +932,7 @@ mod tests {
     #[test]
     fn test_decay_respects_interval() {
         let manager = MemoryManager::with_path(setup_test_memory());
-        
+
         // Add a fact
         let fact = MemoryFact::new(
             "Test fact".to_string(),
@@ -933,15 +941,15 @@ mod tests {
             0.8,
         );
         manager.add_fact(fact);
-        
+
         // Manually set last decay check to 8 days ago
         let eight_days_ago = Utc::now() - chrono::Duration::days(8);
         *manager.last_decay_check.write() = eight_days_ago;
-        
+
         // Now try_decay should run (return true)
         let result = manager.try_decay();
         assert!(result); // Decay was performed
-        
+
         // Stats should show 1 decay cycle
         let stats = manager.get_decay_stats();
         assert_eq!(stats.decay_cycles, 1);
@@ -951,7 +959,7 @@ mod tests {
     #[test]
     fn test_decay_importance_reduction() {
         let manager = MemoryManager::with_path(setup_test_memory());
-        
+
         // Add a fact with medium importance
         let fact = MemoryFact::new(
             "Test fact".to_string(),
@@ -960,14 +968,14 @@ mod tests {
             0.5,
         );
         manager.add_fact(fact.clone());
-        
+
         // Manually set last decay check to 8 days ago
         let eight_days_ago = Utc::now() - chrono::Duration::days(8);
         *manager.last_decay_check.write() = eight_days_ago;
-        
+
         // Run decay
         manager.decay_facts();
-        
+
         // Get the fact back and check its importance was reduced
         let facts = manager.get_by_category(&FactCategory::Technical);
         assert!(!facts.is_empty());

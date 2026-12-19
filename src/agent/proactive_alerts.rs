@@ -242,8 +242,14 @@ impl ProactiveAlertStats {
     #[allow(dead_code)]
     pub fn record_alert(&mut self, alert: &ProactiveAlert) {
         self.total_alerts += 1;
-        *self.by_severity.entry(alert.severity.as_str().to_string()).or_insert(0) += 1;
-        *self.by_category.entry(alert.category.as_str().to_string()).or_insert(0) += 1;
+        *self
+            .by_severity
+            .entry(alert.severity.as_str().to_string())
+            .or_insert(0) += 1;
+        *self
+            .by_category
+            .entry(alert.category.as_str().to_string())
+            .or_insert(0) += 1;
         self.last_alert_at = Some(alert.created_at);
     }
 
@@ -288,33 +294,70 @@ impl ProactiveAlertManager {
     /// Initialize with default alert rules
     fn init_default_rules(&mut self) {
         // Context health rules
-        self.add_rule(AlertRule::new("Context Emergency", AlertCategory::ContextHealth, AlertSeverity::Emergency));
-        self.add_rule(AlertRule::new("Context Critical", AlertCategory::ContextHealth, AlertSeverity::Critical));
-        self.add_rule(AlertRule::new("Context Warning", AlertCategory::ContextHealth, AlertSeverity::Warning));
+        self.add_rule(AlertRule::new(
+            "Context Emergency",
+            AlertCategory::ContextHealth,
+            AlertSeverity::Emergency,
+        ));
+        self.add_rule(AlertRule::new(
+            "Context Critical",
+            AlertCategory::ContextHealth,
+            AlertSeverity::Critical,
+        ));
+        self.add_rule(AlertRule::new(
+            "Context Warning",
+            AlertCategory::ContextHealth,
+            AlertSeverity::Warning,
+        ));
 
         // Feedback trend rules
-        self.add_rule(AlertRule::new("Feedback Declining", AlertCategory::FeedbackTrend, AlertSeverity::Warning));
-        self.add_rule(AlertRule::new("Feedback Critical", AlertCategory::FeedbackTrend, AlertSeverity::Critical));
+        self.add_rule(AlertRule::new(
+            "Feedback Declining",
+            AlertCategory::FeedbackTrend,
+            AlertSeverity::Warning,
+        ));
+        self.add_rule(AlertRule::new(
+            "Feedback Critical",
+            AlertCategory::FeedbackTrend,
+            AlertSeverity::Critical,
+        ));
 
         // Safety rules
-        self.add_rule(AlertRule::new("Safety Warning", AlertCategory::Safety, AlertSeverity::Warning));
-        self.add_rule(AlertRule::new("Safety Halted", AlertCategory::Safety, AlertSeverity::Critical));
+        self.add_rule(AlertRule::new(
+            "Safety Warning",
+            AlertCategory::Safety,
+            AlertSeverity::Warning,
+        ));
+        self.add_rule(AlertRule::new(
+            "Safety Halted",
+            AlertCategory::Safety,
+            AlertSeverity::Critical,
+        ));
 
         // Quality rules
-        self.add_rule(AlertRule::new("Quality Warning", AlertCategory::Quality, AlertSeverity::Warning));
-        self.add_rule(AlertRule::new("Quality Critical", AlertCategory::Quality, AlertSeverity::Critical));
+        self.add_rule(AlertRule::new(
+            "Quality Warning",
+            AlertCategory::Quality,
+            AlertSeverity::Warning,
+        ));
+        self.add_rule(AlertRule::new(
+            "Quality Critical",
+            AlertCategory::Quality,
+            AlertSeverity::Critical,
+        ));
 
         // General rules
-        self.add_rule(AlertRule::new("General Info", AlertCategory::General, AlertSeverity::Info));
+        self.add_rule(AlertRule::new(
+            "General Info",
+            AlertCategory::General,
+            AlertSeverity::Info,
+        ));
     }
 
     /// Add an alert rule
     #[allow(dead_code)]
     pub fn add_rule(&mut self, rule: AlertRule) {
-        self.rules
-            .entry(rule.category)
-            .or_default()
-            .push(rule);
+        self.rules.entry(rule.category).or_default().push(rule);
     }
 
     /// Set the alert sender (for SSE integration)
@@ -341,7 +384,11 @@ impl ProactiveAlertManager {
         let should_trigger = self
             .rules
             .get(&category)
-            .map(|rules| rules.iter().any(|r| r.should_trigger(severity, current_time)))
+            .map(|rules| {
+                rules
+                    .iter()
+                    .any(|r| r.should_trigger(severity, current_time))
+            })
             .unwrap_or(false);
 
         if !should_trigger {
@@ -492,7 +539,12 @@ impl ProactiveAlertManager {
     pub fn acknowledge_alert(&mut self, alert_id: &str) -> bool {
         if let Some(alert) = self.recent_alerts.iter_mut().find(|a| a.id == alert_id) {
             alert.acknowledged = true;
-            self.stats.set_active_count(self.recent_alerts.iter().filter(|a| !a.acknowledged).count() as u64);
+            self.stats.set_active_count(
+                self.recent_alerts
+                    .iter()
+                    .filter(|a| !a.acknowledged)
+                    .count() as u64,
+            );
             true
         } else {
             false
@@ -512,24 +564,31 @@ impl ProactiveAlertManager {
     /// Get recent alerts (last N)
     #[allow(dead_code)]
     pub fn get_recent_alerts(&self, limit: usize) -> Vec<ProactiveAlert> {
-        self.recent_alerts
-            .iter()
-            .take(limit)
-            .cloned()
-            .collect()
+        self.recent_alerts.iter().take(limit).cloned().collect()
     }
 
     /// Get statistics
     #[allow(dead_code)]
     pub fn get_stats(&self) -> ProactiveAlertStats {
         let mut stats = self.stats.clone();
-        stats.set_active_count(self.recent_alerts.iter().filter(|a| !a.acknowledged).count() as u64);
+        stats.set_active_count(
+            self.recent_alerts
+                .iter()
+                .filter(|a| !a.acknowledged)
+                .count() as u64,
+        );
         stats
     }
 
     /// Update rule configuration
     #[allow(dead_code)]
-    pub fn update_rule(&mut self, category: AlertCategory, rule_name: &str, enabled: Option<bool>, cooldown_secs: Option<u64>) -> bool {
+    pub fn update_rule(
+        &mut self,
+        category: AlertCategory,
+        rule_name: &str,
+        enabled: Option<bool>,
+        cooldown_secs: Option<u64>,
+    ) -> bool {
         if let Some(rules) = self.rules.get_mut(&category) {
             for rule in rules.iter_mut() {
                 if rule.name.to_lowercase() == rule_name.to_lowercase() {
@@ -588,13 +647,9 @@ mod tests {
 
     #[test]
     fn test_alert_with_session() {
-        let alert = ProactiveAlert::new(
-            AlertCategory::General,
-            AlertSeverity::Info,
-            "Test",
-            "Test",
-        )
-        .with_session("test-session-123");
+        let alert =
+            ProactiveAlert::new(AlertCategory::General, AlertSeverity::Info, "Test", "Test")
+                .with_session("test-session-123");
 
         assert_eq!(alert.session_id, Some("test-session-123".to_string()));
     }

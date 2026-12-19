@@ -31,7 +31,11 @@ pub struct SkillTemplate {
 
 impl SkillTemplate {
     /// Create a new skill template
-    pub fn new(name: impl Into<String>, description: impl Into<String>, steps: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        steps: impl Into<String>,
+    ) -> Self {
         Self {
             name: name.into(),
             description: description.into(),
@@ -43,7 +47,8 @@ impl SkillTemplate {
 
     /// Add required tools to this template
     pub fn with_tools<T: Into<String>>(mut self, tools: impl IntoIterator<Item = T>) -> Self {
-        self.required_tools.extend(tools.into_iter().map(|t| t.into()));
+        self.required_tools
+            .extend(tools.into_iter().map(|t| t.into()));
         self
     }
 
@@ -79,7 +84,11 @@ pub struct Skill {
 
 impl Skill {
     /// Create a new skill
-    pub fn new(name: impl Into<String>, description: impl Into<String>, instructions: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        instructions: impl Into<String>,
+    ) -> Self {
         Self {
             name: name.into(),
             description: description.into(),
@@ -93,7 +102,8 @@ impl Skill {
 
     /// Add multiple tool names to this skill
     pub fn with_tools<T: Into<String>>(mut self, tool_names: impl IntoIterator<Item = T>) -> Self {
-        self.tool_names.extend(tool_names.into_iter().map(|t| t.into()));
+        self.tool_names
+            .extend(tool_names.into_iter().map(|t| t.into()));
         self
     }
 
@@ -158,9 +168,9 @@ mod tests {
 
     #[test]
     fn test_skill_with_tools() {
-        let skill = Skill::new("test", "Test", "Test instructions")
-            .with_tools(["read_file", "write_file"]);
-        
+        let skill =
+            Skill::new("test", "Test", "Test instructions").with_tools(["read_file", "write_file"]);
+
         assert_eq!(skill.tool_names.len(), 2);
         assert!(skill.tool_names.contains(&"read_file".to_string()));
         assert!(skill.tool_names.contains(&"write_file".to_string()));
@@ -172,7 +182,7 @@ mod tests {
         let skill = Skill::new("code", "Code Skills", "Instructions")
             .with_tag("programming")
             .with_tag("development");
-        
+
         assert_eq!(skill.tags.len(), 2);
     }
 
@@ -190,8 +200,8 @@ mod tests {
 
     #[test]
     fn test_skill_template_with_tools() {
-        let template = SkillTemplate::new("test", "Test", "Steps")
-            .with_tools(["read_file", "grep"]);
+        let template =
+            SkillTemplate::new("test", "Test", "Steps").with_tools(["read_file", "grep"]);
         assert_eq!(template.required_tools.len(), 2);
         assert!(template.required_tools.contains(&"read_file".to_string()));
     }
@@ -200,10 +210,10 @@ mod tests {
     fn test_skill_with_templates() {
         let template = SkillTemplate::new("analyze", "Analyze", "1. Read file\n2. Search patterns")
             .with_tools(["read_file", "grep"]);
-        
-        let skill = Skill::new("code_analysis", "Code Analysis", "Analyze code")
-            .with_template(template);
-        
+
+        let skill =
+            Skill::new("code_analysis", "Code Analysis", "Analyze code").with_template(template);
+
         assert!(skill.has_templates());
         assert_eq!(skill.templates.len(), 1);
         assert_eq!(skill.get_template("analyze").unwrap().name, "analyze");

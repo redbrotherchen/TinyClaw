@@ -4,11 +4,11 @@
 //! This signal helps improve agent behavior over time.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use parking_lot::RwLock;
 
 /// Feedback rating enum representing user's assessment of a turn
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -72,7 +72,11 @@ pub struct TurnFeedback {
 
 impl TurnFeedback {
     /// Create new feedback
-    pub fn new(turn_id: impl Into<String>, session_id: impl Into<String>, rating: FeedbackRating) -> Self {
+    pub fn new(
+        turn_id: impl Into<String>,
+        session_id: impl Into<String>,
+        rating: FeedbackRating,
+    ) -> Self {
         Self {
             turn_id: turn_id.into(),
             session_id: session_id.into(),
@@ -144,8 +148,11 @@ impl TurnFeedbackSummary {
         let turn_count = feedbacks.len() as u32;
         let thumbs_up_count = feedbacks.iter().filter(|f| f.is_positive()).count() as u32;
         let thumbs_down_count = feedbacks.iter().filter(|f| f.is_negative()).count() as u32;
-        let neutral_count = feedbacks.iter().filter(|f| f.rating == FeedbackRating::Neutral).count() as u32;
-        
+        let neutral_count = feedbacks
+            .iter()
+            .filter(|f| f.rating == FeedbackRating::Neutral)
+            .count() as u32;
+
         let positive_rate = if turn_count > 0 {
             thumbs_up_count as f32 / turn_count as f32
         } else {
@@ -189,20 +196,20 @@ impl TurnFeedbackManager {
     /// Create a new feedback manager with persistence
     pub fn new_with_persistence<P: AsRef<std::path::Path>>(dir: P) -> crate::common::Result<Self> {
         let persist_dir = dir.as_ref().to_path_buf();
-        
+
         // Ensure directory exists
         fs::create_dir_all(&persist_dir)?;
-        
+
         let mut manager = Self {
             feedback_by_turn: RwLock::new(HashMap::new()),
             feedback_by_session: RwLock::new(HashMap::new()),
             persist_dir: Some(persist_dir),
             max_feedback_per_session: 100,
         };
-        
+
         // Load existing feedback from disk
         manager.load_from_disk()?;
-        
+
         Ok(manager)
     }
 
@@ -220,7 +227,7 @@ impl TurnFeedbackManager {
         let Some(dir) = &self.persist_dir else {
             return Ok(());
         };
-        
+
         if !dir.exists() {
             return Ok(());
         }
@@ -228,7 +235,7 @@ impl TurnFeedbackManager {
         let entries = fs::read_dir(dir)?;
         let mut feedback_by_turn = self.feedback_by_turn.write();
         let mut feedback_by_session = self.feedback_by_session.write();
-        
+
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().map(|e| e == "json").unwrap_or(false) {
@@ -236,7 +243,7 @@ impl TurnFeedbackManager {
                     if let Ok(feedback) = serde_json::from_str::<TurnFeedback>(&content) {
                         // Index by turn_id
                         feedback_by_turn.insert(feedback.turn_id.clone(), feedback.clone());
-                        
+
                         // Index by session_id
                         feedback_by_session
                             .entry(feedback.session_id.clone())
@@ -246,8 +253,12 @@ impl TurnFeedbackManager {
                 }
             }
         }
-        
-        tracing::info!("Loaded {} feedback entries from {:?}", feedback_by_turn.len(), dir);
+
+        tracing::info!(
+            "Loaded {} feedback entries from {:?}",
+            feedback_by_turn.len(),
+            dir
+        );
         Ok(())
     }
 
@@ -256,10 +267,10 @@ impl TurnFeedbackManager {
         let Some(dir) = &self.persist_dir else {
             return;
         };
-        
+
         let filename = format!("{}.json", feedback.turn_id);
         let path = dir.join(filename);
-        
+
         match serde_json::to_string_pretty(feedback) {
             Ok(json) => {
                 if let Err(e) = fs::write(&path, json) {
@@ -277,7 +288,7 @@ impl TurnFeedbackManager {
         let Some(dir) = &self.persist_dir else {
             return;
         };
-        
+
         let filename = format!("{}.json", turn_id);
         let path = dir.join(filename);
         let _ = fs::remove_file(path);
@@ -293,31 +304,31 @@ impl TurnFeedbackManager {
     ) -> TurnFeedback {
         let turn_id = turn_id.into();
         let session_id = session_id.into();
-        
+
         let mut feedback = TurnFeedback::new(turn_id.clone(), session_id.clone(), rating);
         if let Some(c) = comment {
             feedback = feedback.with_comment(c);
         }
-        
+
         // Store in memory
         {
             let mut by_turn = self.feedback_by_turn.write();
             by_turn.insert(turn_id.clone(), feedback.clone());
         }
-        
+
         {
             let mut by_session = self.feedback_by_session.write();
             let session_feedback = by_session.entry(session_id.clone()).or_default();
-            
+
             // Check if turn_id already exists
             if !session_feedback.contains(&turn_id) {
                 session_feedback.push(turn_id.clone());
-                
+
                 // Trim to max size (keep most recent)
                 if session_feedback.len() > self.max_feedback_per_session {
                     let remove_count = session_feedback.len() - self.max_feedback_per_session;
                     let removed_ids: Vec<_> = session_feedback.drain(0..remove_count).collect();
-                    
+
                     // Remove from by_turn index
                     let mut by_turn = self.feedback_by_turn.write();
                     for id in removed_ids {
@@ -327,17 +338,17 @@ impl TurnFeedbackManager {
                 }
             }
         }
-        
+
         // Save to disk
         self.save_to_disk(&feedback);
-        
+
         tracing::debug!(
             turn_id = %feedback.turn_id,
             session_id = %feedback.session_id,
             rating = ?feedback.rating,
             "Recorded turn feedback"
         );
-        
+
         feedback
     }
 
@@ -357,7 +368,7 @@ impl TurnFeedbackManager {
     pub fn get_session_feedback(&self, session_id: &str) -> Vec<TurnFeedback> {
         let by_session = self.feedback_by_session.read();
         let by_turn = self.feedback_by_turn.read();
-        
+
         by_session
             .get(session_id)
             .map(|turn_ids| {
@@ -373,10 +384,10 @@ impl TurnFeedbackManager {
     #[allow(dead_code)]
     pub fn get_recent_feedback(&self, session_id: &str, limit: usize) -> Vec<TurnFeedback> {
         let mut feedbacks = self.get_session_feedback(session_id);
-        
+
         // Sort by creation time (most recent first)
         feedbacks.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        
+
         // Limit results
         feedbacks.into_iter().take(limit).collect()
     }
@@ -419,18 +430,25 @@ impl TurnFeedbackManager {
     /// Get global feedback statistics
     pub fn get_global_stats(&self) -> GlobalFeedbackStats {
         let by_turn = self.feedback_by_turn.read();
-        
+
         let total = by_turn.len();
         let thumbs_up = by_turn.values().filter(|f| f.is_positive()).count();
         let thumbs_down = by_turn.values().filter(|f| f.is_negative()).count();
-        let neutral = by_turn.values().filter(|f| f.rating == FeedbackRating::Neutral).count();
-        
+        let neutral = by_turn
+            .values()
+            .filter(|f| f.rating == FeedbackRating::Neutral)
+            .count();
+
         GlobalFeedbackStats {
             total_feedback: total as u32,
             thumbs_up_count: thumbs_up as u32,
             thumbs_down_count: thumbs_down as u32,
             neutral_count: neutral as u32,
-            positive_rate: if total > 0 { thumbs_up as f32 / total as f32 } else { 0.0 },
+            positive_rate: if total > 0 {
+                thumbs_up as f32 / total as f32
+            } else {
+                0.0
+            },
         }
     }
 
@@ -438,13 +456,13 @@ impl TurnFeedbackManager {
     #[allow(dead_code)]
     pub fn clear_session_feedback(&self, session_id: &str) {
         let turn_ids: Vec<String>;
-        
+
         // Get turn IDs to remove
         {
             let mut by_session = self.feedback_by_session.write();
             turn_ids = by_session.remove(session_id).unwrap_or_default();
         }
-        
+
         // Remove from by_turn and disk
         {
             let mut by_turn = self.feedback_by_turn.write();
@@ -453,7 +471,7 @@ impl TurnFeedbackManager {
                 self.delete_from_disk(id);
             }
         }
-        
+
         tracing::info!(session_id = %session_id, count = turn_ids.len(), "Cleared session feedback");
     }
 
@@ -466,7 +484,7 @@ impl TurnFeedbackManager {
             let by_turn = self.feedback_by_turn.read();
             turn_ids = by_turn.keys().cloned().collect();
         }
-        
+
         // Remove from memory
         {
             let mut by_turn = self.feedback_by_turn.write();
@@ -476,12 +494,12 @@ impl TurnFeedbackManager {
             let mut by_session = self.feedback_by_session.write();
             by_session.clear();
         }
-        
+
         // Remove from disk
         for id in &turn_ids {
             self.delete_from_disk(id);
         }
-        
+
         tracing::info!("Cleared all feedback");
     }
 
@@ -490,9 +508,8 @@ impl TurnFeedbackManager {
     /// Returns an empty string if there's no negative feedback to act on.
     pub fn generate_feedback_guidance(&self, session_id: &str) -> String {
         let recent_negative = self.get_recent_feedback(session_id, 10);
-        let negative: Vec<&TurnFeedback> = recent_negative.iter()
-            .filter(|f| f.is_negative())
-            .collect();
+        let negative: Vec<&TurnFeedback> =
+            recent_negative.iter().filter(|f| f.is_negative()).collect();
 
         if negative.is_empty() {
             return String::new();
@@ -503,18 +520,45 @@ impl TurnFeedbackManager {
         // Analyze comment keywords for actionable patterns
         let mut comment_keywords: HashMap<String, usize> = HashMap::new();
         let keyword_patterns: [(&str, &str); 12] = [
-            ("too long", "Be more concise — users prefer shorter responses"),
-            ("too short", "Provide more detail — users want more comprehensive answers"),
+            (
+                "too long",
+                "Be more concise — users prefer shorter responses",
+            ),
+            (
+                "too short",
+                "Provide more detail — users want more comprehensive answers",
+            ),
             ("wrong", "Double-check your answer before responding"),
             ("incorrect", "Verify information accuracy before responding"),
-            ("didn't work", "The previous solution didn't work — try a different approach"),
-            ("doesn't work", "The previous solution didn't work — try a different approach"),
-            (" didn't", "Your previous action had an issue — reconsider your approach"),
-            ("doesn't", "Your previous action had an issue — reconsider your approach"),
-            ("helpful", "Users found you helpful — continue this approach"),
+            (
+                "didn't work",
+                "The previous solution didn't work — try a different approach",
+            ),
+            (
+                "doesn't work",
+                "The previous solution didn't work — try a different approach",
+            ),
+            (
+                " didn't",
+                "Your previous action had an issue — reconsider your approach",
+            ),
+            (
+                "doesn't",
+                "Your previous action had an issue — reconsider your approach",
+            ),
+            (
+                "helpful",
+                "Users found you helpful — continue this approach",
+            ),
             ("clear", "Your explanation was clear — maintain this style"),
-            ("confusing", "Your response was confusing — simplify and structure it better"),
-            ("unclear", "Your response was unclear — be more explicit and structured"),
+            (
+                "confusing",
+                "Your response was confusing — simplify and structure it better",
+            ),
+            (
+                "unclear",
+                "Your response was unclear — be more explicit and structured",
+            ),
         ];
 
         for feedback in &negative {
@@ -522,7 +566,9 @@ impl TurnFeedbackManager {
                 let lower = comment.to_lowercase();
                 for (keyword, suggestion) in &keyword_patterns {
                     if lower.contains(keyword) {
-                        *comment_keywords.entry((*suggestion).to_string()).or_insert(0) += 1;
+                        *comment_keywords
+                            .entry((*suggestion).to_string())
+                            .or_insert(0) += 1;
                     }
                 }
             }
@@ -531,18 +577,18 @@ impl TurnFeedbackManager {
         // Sort by frequency and take top 2 distinct suggestions
         let mut sorted_suggestions: Vec<_> = comment_keywords.into_iter().collect();
         sorted_suggestions.sort_by(|a, b| b.1.cmp(&a.1));
-        
+
         // Deduplicate similar suggestions
         let mut seen: HashSet<String> = HashSet::new();
         for (suggestion, count) in sorted_suggestions {
             // Skip if we've already added a similar one
             let is_duplicate = seen.iter().any(|s| {
                 s.contains("concise") && suggestion.contains("concise")
-                || s.contains("accurate") && suggestion.contains("accurate")
-                || s.contains("approach") && suggestion.contains("approach")
-                || s.contains("helpful") && suggestion.contains("helpful")
-                || s.contains("clear") && suggestion.contains("clear")
-                || s.contains("confusing") && suggestion.contains("confusing")
+                    || s.contains("accurate") && suggestion.contains("accurate")
+                    || s.contains("approach") && suggestion.contains("approach")
+                    || s.contains("helpful") && suggestion.contains("helpful")
+                    || s.contains("clear") && suggestion.contains("clear")
+                    || s.contains("confusing") && suggestion.contains("confusing")
             });
             if !is_duplicate && seen.len() < 2 {
                 guidance_parts.push(format!("  - [from {} feedback] {}", count, suggestion));
@@ -677,10 +723,22 @@ mod tests {
 
     #[test]
     fn test_feedback_rating_parsing() {
-        assert_eq!(FeedbackRating::parse_from_str("thumbs_up"), Some(FeedbackRating::ThumbsUp));
-        assert_eq!(FeedbackRating::parse_from_str("thumbs_down"), Some(FeedbackRating::ThumbsDown));
-        assert_eq!(FeedbackRating::parse_from_str("neutral"), Some(FeedbackRating::Neutral));
-        assert_eq!(FeedbackRating::parse_from_str("THUMBS_UP"), Some(FeedbackRating::ThumbsUp));
+        assert_eq!(
+            FeedbackRating::parse_from_str("thumbs_up"),
+            Some(FeedbackRating::ThumbsUp)
+        );
+        assert_eq!(
+            FeedbackRating::parse_from_str("thumbs_down"),
+            Some(FeedbackRating::ThumbsDown)
+        );
+        assert_eq!(
+            FeedbackRating::parse_from_str("neutral"),
+            Some(FeedbackRating::Neutral)
+        );
+        assert_eq!(
+            FeedbackRating::parse_from_str("THUMBS_UP"),
+            Some(FeedbackRating::ThumbsUp)
+        );
         assert_eq!(FeedbackRating::parse_from_str("invalid"), None);
     }
 
@@ -689,7 +747,7 @@ mod tests {
         let rating = FeedbackRating::ThumbsUp;
         let json = serde_json::to_string(&rating).unwrap();
         assert_eq!(json, "\"thumbs_up\"");
-        
+
         let parsed: FeedbackRating = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, FeedbackRating::ThumbsUp);
     }
@@ -698,7 +756,7 @@ mod tests {
     fn test_turn_feedback_creation() {
         let feedback = TurnFeedback::new("turn-123", "session-456", FeedbackRating::ThumbsUp)
             .with_comment("Great response!");
-        
+
         assert_eq!(feedback.turn_id, "turn-123");
         assert_eq!(feedback.session_id, "session-456");
         assert_eq!(feedback.rating, FeedbackRating::ThumbsUp);
@@ -712,7 +770,7 @@ mod tests {
         let long_comment = "x".repeat(600);
         let feedback = TurnFeedback::new("turn-1", "session-1", FeedbackRating::ThumbsUp)
             .with_comment(long_comment.clone());
-        
+
         assert!(feedback.comment.unwrap().len() <= 500);
     }
 
@@ -724,9 +782,9 @@ mod tests {
             TurnFeedback::new("t3", "s1", FeedbackRating::ThumbsDown),
             TurnFeedback::new("t4", "s1", FeedbackRating::Neutral),
         ];
-        
+
         let summary = TurnFeedbackSummary::from_feedback("s1", &feedbacks);
-        
+
         assert_eq!(summary.session_id, "s1");
         assert_eq!(summary.turn_count, 4);
         assert_eq!(summary.thumbs_up_count, 2);
@@ -738,7 +796,7 @@ mod tests {
     #[test]
     fn test_turn_feedback_manager() {
         let manager = TurnFeedbackManager::new();
-        
+
         // Record feedback
         let feedback = manager.record_feedback(
             "turn-1",
@@ -746,27 +804,27 @@ mod tests {
             FeedbackRating::ThumbsUp,
             Some("Great!".to_string()),
         );
-        
+
         assert_eq!(feedback.turn_id, "turn-1");
         assert_eq!(feedback.rating, FeedbackRating::ThumbsUp);
-        
+
         // Get feedback
         let retrieved = manager.get_turn_feedback("turn-1").unwrap();
         assert_eq!(retrieved.turn_id, "turn-1");
-        
+
         // Get session feedback
         let session_feedback = manager.get_session_feedback("session-1");
         assert_eq!(session_feedback.len(), 1);
-        
+
         // Get summary
         let summary = manager.get_session_feedback_summary("session-1");
         assert_eq!(summary.turn_count, 1);
         assert_eq!(summary.thumbs_up_count, 1);
-        
+
         // Get positive turn IDs
         let positive_ids = manager.get_positive_turn_ids("session-1");
         assert_eq!(positive_ids, vec!["turn-1"]);
-        
+
         // Get negative turn IDs
         let negative_ids = manager.get_negative_turn_ids("session-1");
         assert!(negative_ids.is_empty());
@@ -775,19 +833,19 @@ mod tests {
     #[test]
     fn test_turn_feedback_manager_multiple_sessions() {
         let manager = TurnFeedbackManager::new();
-        
+
         // Record feedback for multiple sessions
         manager.record_feedback("t1", "s1", FeedbackRating::ThumbsUp, None);
         manager.record_feedback("t2", "s1", FeedbackRating::ThumbsDown, None);
         manager.record_feedback("t3", "s2", FeedbackRating::ThumbsUp, None);
-        
+
         // Check each session
         let s1_feedback = manager.get_session_feedback("s1");
         assert_eq!(s1_feedback.len(), 2);
-        
+
         let s2_feedback = manager.get_session_feedback("s2");
         assert_eq!(s2_feedback.len(), 1);
-        
+
         // Check global stats
         let stats = manager.get_global_stats();
         assert_eq!(stats.total_feedback, 3);
@@ -799,16 +857,16 @@ mod tests {
     fn test_turn_feedback_manager_max_per_session() {
         let mut manager = TurnFeedbackManager::new();
         manager.max_feedback_per_session = 5;
-        
+
         // Record more than max
         for i in 0..10 {
             manager.record_feedback(format!("t{}", i), "s1", FeedbackRating::ThumbsUp, None);
         }
-        
+
         // Should only have max_feedback_per_session
         let feedback = manager.get_session_feedback("s1");
         assert_eq!(feedback.len(), 5);
-        
+
         // Should have the most recent ones (t5-t9)
         let ids: Vec<_> = feedback.iter().map(|f| f.turn_id.as_str()).collect();
         assert!(ids.contains(&"t5"));
@@ -819,16 +877,21 @@ mod tests {
     #[test]
     fn test_turn_feedback_persistence() {
         use tempfile::tempdir;
-        
+
         let dir = tempdir().unwrap();
         let manager = TurnFeedbackManager::new_with_persistence(dir.path()).unwrap();
-        
+
         // Record feedback
-        manager.record_feedback("t1", "s1", FeedbackRating::ThumbsUp, Some("Test".to_string()));
-        
+        manager.record_feedback(
+            "t1",
+            "s1",
+            FeedbackRating::ThumbsUp,
+            Some("Test".to_string()),
+        );
+
         // Create new manager to test loading
         let manager2 = TurnFeedbackManager::new_with_persistence(dir.path()).unwrap();
-        
+
         let feedback = manager2.get_turn_feedback("t1").unwrap();
         assert_eq!(feedback.turn_id, "t1");
         assert_eq!(feedback.rating, FeedbackRating::ThumbsUp);
@@ -843,7 +906,7 @@ mod tests {
             rating: "thumbs_up".to_string(),
             comment: Some("Great!".to_string()),
         };
-        
+
         let rating = request.parse_rating().unwrap();
         assert_eq!(rating, FeedbackRating::ThumbsUp);
     }
@@ -851,11 +914,11 @@ mod tests {
     #[test]
     fn test_global_stats() {
         let manager = TurnFeedbackManager::new();
-        
+
         manager.record_feedback("t1", "s1", FeedbackRating::ThumbsUp, None);
         manager.record_feedback("t2", "s1", FeedbackRating::ThumbsUp, None);
         manager.record_feedback("t3", "s2", FeedbackRating::ThumbsDown, None);
-        
+
         let stats = manager.get_global_stats();
         assert_eq!(stats.total_feedback, 3);
         assert_eq!(stats.thumbs_up_count, 2);

@@ -103,7 +103,10 @@ impl ToolResultFormatter {
         // Count files and directories from the formatted output
         // Each line has format: "filename              size    date"
         // Directories have size "-" and filenames may end with "/"
-        let dirs = lines.iter().filter(|l| l.contains(" - ") || l.contains("/")).count();
+        let dirs = lines
+            .iter()
+            .filter(|l| l.contains(" - ") || l.contains("/"))
+            .count();
         let files = total - dirs;
 
         // If output is short enough, just add summary
@@ -133,9 +136,8 @@ impl ToolResultFormatter {
         }
 
         // Count unique files
-        let unique_files: std::collections::HashSet<_> = lines.iter()
-            .filter_map(|l| l.split(':').next())
-            .collect();
+        let unique_files: std::collections::HashSet<_> =
+            lines.iter().filter_map(|l| l.split(':').next()).collect();
         let file_count = unique_files.len();
         let match_count = total_lines;
 
@@ -155,10 +157,12 @@ impl ToolResultFormatter {
         let truncated = if summary.len() + output.len() > MAX_OUTPUT_LENGTH {
             let kept_lines = std::cmp::min(100, total_lines);
             let kept: String = lines[..kept_lines].join("\n");
-            format!("{}\n\n[... {} more matches truncated ...]\n{} total matches",
-                    kept,
-                    total_lines - kept_lines,
-                    total_lines)
+            format!(
+                "{}\n\n[... {} more matches truncated ...]\n{} total matches",
+                kept,
+                total_lines - kept_lines,
+                total_lines
+            )
         } else {
             output.to_string()
         };
@@ -236,7 +240,11 @@ impl ToolResultFormatter {
         // Plain text - truncate if too long
         if output.len() > 3000 {
             let kept: String = output.chars().take(3000).collect();
-            format!("{}\n\n[... response truncated ...]\n[Total: {} chars]", kept, output.len())
+            format!(
+                "{}\n\n[... response truncated ...]\n[Total: {} chars]",
+                kept,
+                output.len()
+            )
         } else {
             output.to_string()
         }

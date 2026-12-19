@@ -1,0 +1,14 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+log_step "upgrade_callback"
+
+# Binary is shipped directly in app/server/tiny_claw (no tarball to extract).
+if [ ! -f "${SERVER_DIR}/tiny_claw" ]; then
+    install_log "错误: 未找到二进制 ${SERVER_DIR}/tiny_claw"
+    exit 1
+fi
+
+install_log "升级完成（二进制已更新）"
+exit 0

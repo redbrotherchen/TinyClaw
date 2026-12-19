@@ -63,7 +63,10 @@ impl SkillRegistry {
             warn!("Failed to load custom skills from {}: {}", persist_path, e);
         }
 
-        info!("Skill registry initialized with persistence: {}", persist_path);
+        info!(
+            "Skill registry initialized with persistence: {}",
+            persist_path
+        );
         arc
     }
 
@@ -280,10 +283,11 @@ Tips:
         .with_example("Analyze the src directory structure")));
 
         // System Operations skill
-        self.register_builtin(Skill::new(
-            "system_ops",
-            "System Operations",
-            r#"When executing commands, checking system status, or performing system operations.
+        self.register_builtin(
+            Skill::new(
+                "system_ops",
+                "System Operations",
+                r#"When executing commands, checking system status, or performing system operations.
 
 Available tools:
 - exec: Execute shell commands (respects exec_enabled config)
@@ -294,11 +298,12 @@ Available tools:
 
 Warning: Be careful with destructive commands (rm, chmod with dangerous permissions).
 Always confirm with the user before executing potentially harmful operations."#,
-        )
-        .with_tools(["exec", "which", "env", "chmod", "hash"])
-        .with_tag("system")
-        .with_tag("shell")
-        .with_default_enabled(false)); // Disabled by default - exec is dangerous
+            )
+            .with_tools(["exec", "which", "env", "chmod", "hash"])
+            .with_tag("system")
+            .with_tag("shell")
+            .with_default_enabled(false),
+        ); // Disabled by default - exec is dangerous
 
         // Web Search skill (if http tool is available)
         self.register_builtin(Skill::new(
@@ -319,10 +324,11 @@ Always inform the user before making requests that modify data."#,
         .with_default_enabled(false));
 
         // Diff and Compare skill
-        self.register_builtin(Skill::new(
-            "diff_compare",
-            "Diff and Comparison",
-            r#"When comparing files, finding differences, or analyzing changes.
+        self.register_builtin(
+            Skill::new(
+                "diff_compare",
+                "Diff and Comparison",
+                r#"When comparing files, finding differences, or analyzing changes.
 
 Available tools:
 - diff: Compare two files and show differences
@@ -330,11 +336,12 @@ Available tools:
 
 Use diff to see line-by-line differences.
 Use hash to quickly check if files are identical."#,
-        )
-        .with_tools(["diff", "hash"])
-        .with_tag("diff")
-        .with_tag("comparison")
-        .with_default_enabled(false));
+            )
+            .with_tools(["diff", "hash"])
+            .with_tag("diff")
+            .with_tag("comparison")
+            .with_default_enabled(false),
+        );
     }
 
     /// Register a built-in skill without triggering persistence

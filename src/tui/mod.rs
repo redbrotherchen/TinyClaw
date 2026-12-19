@@ -1,5 +1,5 @@
 //! Terminal UI module
-//! 
+//!
 //! Provides an interactive terminal interface for TinyClaw.
 
 mod app;
@@ -11,4 +11,9 @@ mod state;
 
 pub use app::run_tui;
 #[allow(unused_imports)]
-pub use {app::TuiApp, gateway_client::{TuiGatewayClient, TuiGatewayEvent, SessionInfo, TuiGatewayStatus}, persistence::TuiPersistence, state::AppState};
+pub use {
+    app::TuiApp,
+    gateway_client::{SessionInfo, TuiGatewayClient, TuiGatewayEvent, TuiGatewayStatus},
+    persistence::TuiPersistence,
+    state::AppState,
+};

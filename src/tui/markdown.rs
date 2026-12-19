@@ -155,10 +155,7 @@ fn render_unordered_list(text: &str) -> Line<'static> {
 
 /// Render an ordered list item
 fn render_ordered_list(number: &str, text: &str) -> Line<'static> {
-    let prefix = Span::styled(
-        format!("{}. ", number),
-        Style::default().fg(Color::Green),
-    );
+    let prefix = Span::styled(format!("{}. ", number), Style::default().fg(Color::Green));
     let content = render_inline(text);
     let mut combined: Vec<Span> = vec![prefix];
     combined.extend(content.spans);
@@ -273,10 +270,7 @@ fn render_inline_links(text: &str) -> Vec<Span<'static>> {
                 if let Some(url_end) = after_bracket.find(')') {
                     let url = &after_bracket[1..url_end];
                     // Display link text with link-style, append URL
-                    result.push(Span::styled(
-                        format!("{} ({})", link_text, url),
-                        link_style,
-                    ));
+                    result.push(Span::styled(format!("{} ({})", link_text, url), link_style));
                     remaining = &after_bracket[url_end + 1..];
                 } else {
                     result.extend(parse_inline_styles_non_code(&remaining[start..]));
@@ -416,13 +410,28 @@ pub fn contains_markdown(text: &str) -> bool {
 /// (more than just plain text with occasional formatting)
 pub fn is_markdown_heavy(text: &str) -> bool {
     let markdown_indicators = [
-        "```", "**", "__", "# ", "## ", "### ", "- [ ]", "- [x]",
-        "```", "&&", "||", "| ", "```rust", "```python", "```javascript",
-        "```js", "```ts", "```go", "```rs", "```cpp",
+        "```",
+        "**",
+        "__",
+        "# ",
+        "## ",
+        "### ",
+        "- [ ]",
+        "- [x]",
+        "```",
+        "&&",
+        "||",
+        "| ",
+        "```rust",
+        "```python",
+        "```javascript",
+        "```js",
+        "```ts",
+        "```go",
+        "```rs",
+        "```cpp",
     ];
-    markdown_indicators
-        .iter()
-        .any(|m| text.contains(m))
+    markdown_indicators.iter().any(|m| text.contains(m))
 }
 
 #[cfg(test)]
@@ -435,7 +444,9 @@ mod tests {
         assert!(!result.is_empty());
         let line = &result[0];
         let spans = &line.spans;
-        assert!(spans.iter().any(|s| s.style == Style::default().add_modifier(Modifier::BOLD)));
+        assert!(spans
+            .iter()
+            .any(|s| s.style == Style::default().add_modifier(Modifier::BOLD)));
     }
 
     #[test]

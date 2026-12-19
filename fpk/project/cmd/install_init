@@ -1,0 +1,45 @@
+#!/bin/bash
+
+check_port() {
+    local port=$1
+    local port_name=$2
+    local result="" pid="" process_name=""
+
+    if command -v ss >/dev/null 2>&1; then
+        result=$(ss -tlnp 2>/dev/null | grep -F ":${port} " | head -1)
+    elif command -v netstat >/dev/null 2>&1; then
+        result=$(netstat -tlnp 2>/dev/null | grep -F ":${port} " | head -1)
+    else
+        echo "警告: 未找到 ss/netstat，跳过端口 ${port} 占用检查" >&2
+        return 0
+    fi
+
+    if [ -n "${result}" ]; then
+        pid=$(printf '%s\n' "${result}" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -1)
+        if [ -n "${pid}" ]; then
+            process_name=$(ps -p "${pid}" -o comm= 2>/dev/null || echo "未知进程")
+        fi
+        echo "错误: ${port_name} 端口 ${port} 已被占用"
+        echo "占用进程: ${process_name:-未知} (PID: ${pid:-未知})"
+        return 1
+    fi
+    return 0
+}
+
+PORT_ERRORS=""
+LAUNCHER_PORT="${launcher_port:-18801}"
+
+if ! check_port "${LAUNCHER_PORT}" "Web 控制台"; then
+    PORT_ERRORS="${PORT_ERRORS}${LAUNCHER_PORT} "
+fi
+
+if [ -n "${PORT_ERRORS}" ]; then
+    {
+        echo "错误: 以下端口被占用: ${PORT_ERRORS}"
+        echo "请先释放这些端口后再进行安装"
+    } > "${TRIM_TEMP_LOGFILE}"
+    exit 1
+fi
+
+echo "TinyClaw 端口检测通过，准备安装" > "${TRIM_TEMP_LOGFILE}"
+exit 0

@@ -1,0 +1,57 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+mkdir -p "$(dirname "${LOG_FILE}")"
+
+report_error() {
+    local msg="$1"
+    echo "TinyClaw 错误: ${msg}" >&2
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "TinyClaw 错误: ${msg}" >> "${TRIM_TEMP_LOGFILE}"
+    fi
+    if [ -n "${LOG_FILE:-}" ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S') - ERROR: ${msg}" >> "${LOG_FILE}" 2>/dev/null || true
+    fi
+}
+
+case "$1" in
+    start)
+        if get_status; then
+            exit 0
+        fi
+        if start_tinyclaw; then
+            exit 0
+        else
+            report_error "tiny_claw 启动失败，请检查 ${LOG_FILE} 与二进制文件权限"
+            exit 1
+        fi
+        ;;
+    stop)
+        stop_tinyclaw
+        exit 0
+        ;;
+    restart)
+        stop_tinyclaw
+        sleep 2
+        if start_tinyclaw; then
+            exit 0
+        else
+            report_error "重启失败"
+            exit 1
+        fi
+        ;;
+    status)
+        if get_status; then
+            exit 0
+        else
+            exit 3
+        fi
+        ;;
+    *)
+        report_error "无效参数，用法: $0 {start|stop|restart|status}"
+        exit 1
+        ;;
+esac
+
+exit 0

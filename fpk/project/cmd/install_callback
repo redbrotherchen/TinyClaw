@@ -1,0 +1,20 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+# Binary is shipped directly in app/server/tiny_claw (no tarball to extract).
+# NOTE: no chown here — chown in install_callback makes fnOS installation fail.
+if [ ! -f "${SERVER_DIR}/tiny_claw" ]; then
+    echo "错误: 未找到二进制 ${SERVER_DIR}/tiny_claw" > "${TRIM_TEMP_LOGFILE}"
+    exit 1
+fi
+
+# Seed the bundled config into the XDG_CONFIG_HOME location (first install only).
+# HOME/XDG are exported in common and point at the resource dir.
+MKDIR "${APP_HOME}/.config/tiny_claw" 2>/dev/null || true
+if [ ! -f "${CONFIG_FILE}" ] && [ -f "${TRIM_APPDEST}/config.json" ]; then
+    CP "${TRIM_APPDEST}/config.json" "${CONFIG_FILE}" 2>/dev/null || true
+fi
+
+echo "TinyClaw 安装完成" >> "${TRIM_TEMP_LOGFILE}"
+exit 0

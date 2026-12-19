@@ -1,10 +1,10 @@
 //! Configuration module
 
-pub mod schema;
 pub mod hot_reload;
+pub mod schema;
 
 #[allow(unused_imports)]
 pub use schema::{
-    load_config, default_config_path, Config, AgentConfig, ModelProvider, ModelConfig,
-    RetryConfig, HotReloadConfig,
+    default_config_path, load_config, AgentConfig, Config, HotReloadConfig, ModelConfig,
+    ModelProvider, RetryConfig,
 };

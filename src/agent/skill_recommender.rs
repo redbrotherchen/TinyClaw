@@ -107,7 +107,8 @@ impl SkillRecommender {
             ("ls", "file_ops", 0.6),
         ];
         for (keyword, skill, weight) in file_ops_keywords {
-            self.keyword_skill_map.insert(keyword.to_lowercase(), (skill.to_string(), weight));
+            self.keyword_skill_map
+                .insert(keyword.to_lowercase(), (skill.to_string(), weight));
         }
 
         // Code analysis keywords -> code_analysis
@@ -129,7 +130,8 @@ impl SkillRecommender {
             ("wc", "code_analysis", 0.6),
         ];
         for (keyword, skill, weight) in code_keywords {
-            self.keyword_skill_map.insert(keyword.to_lowercase(), (skill.to_string(), weight));
+            self.keyword_skill_map
+                .insert(keyword.to_lowercase(), (skill.to_string(), weight));
         }
 
         // System operations keywords -> system_ops
@@ -149,7 +151,8 @@ impl SkillRecommender {
             ("path", "system_ops", 0.5),
         ];
         for (keyword, skill, weight) in system_keywords {
-            self.keyword_skill_map.insert(keyword.to_lowercase(), (skill.to_string(), weight));
+            self.keyword_skill_map
+                .insert(keyword.to_lowercase(), (skill.to_string(), weight));
         }
 
         // Web/HTTP keywords -> web_search
@@ -166,7 +169,8 @@ impl SkillRecommender {
             ("http request", "web_search", 0.9),
         ];
         for (keyword, skill, weight) in web_keywords {
-            self.keyword_skill_map.insert(keyword.to_lowercase(), (skill.to_string(), weight));
+            self.keyword_skill_map
+                .insert(keyword.to_lowercase(), (skill.to_string(), weight));
         }
 
         // Diff/comparison keywords -> diff_compare
@@ -181,7 +185,8 @@ impl SkillRecommender {
             ("same", "diff_compare", 0.5),
         ];
         for (keyword, skill, weight) in diff_keywords {
-            self.keyword_skill_map.insert(keyword.to_lowercase(), (skill.to_string(), weight));
+            self.keyword_skill_map
+                .insert(keyword.to_lowercase(), (skill.to_string(), weight));
         }
 
         // Initialize topic patterns (multi-word patterns)
@@ -200,7 +205,8 @@ impl SkillRecommender {
             ("show differences", "diff_compare", 0.9),
         ];
         for (pattern, skill, weight) in topic_patterns {
-            self.topic_skill_map.insert(pattern.to_lowercase(), (skill.to_string(), weight));
+            self.topic_skill_map
+                .insert(pattern.to_lowercase(), (skill.to_string(), weight));
         }
     }
 
@@ -212,7 +218,8 @@ impl SkillRecommender {
         enabled_skills: &[String],
     ) -> Vec<SkillRecommendation> {
         let mut skill_scores: HashMap<String, (f32, Vec<String>, Vec<String>)> = HashMap::new();
-        let enabled_set: std::collections::HashSet<&str> = enabled_skills.iter().map(|s| s.as_str()).collect();
+        let enabled_set: std::collections::HashSet<&str> =
+            enabled_skills.iter().map(|s| s.as_str()).collect();
 
         // Analyze each message in history
         for (role, content) in history {
@@ -224,7 +231,11 @@ impl SkillRecommender {
             // Check topic patterns first (longer matches)
             for (pattern, (skill_name, weight)) in &self.topic_skill_map {
                 if content_lower.contains(pattern) {
-                    let entry = skill_scores.entry(skill_name.clone()).or_insert((0.0, Vec::new(), Vec::new()));
+                    let entry = skill_scores.entry(skill_name.clone()).or_insert((
+                        0.0,
+                        Vec::new(),
+                        Vec::new(),
+                    ));
                     entry.0 += weight;
                     if !entry.1.contains(pattern) {
                         entry.1.push(pattern.to_string());
@@ -236,7 +247,11 @@ impl SkillRecommender {
             // Check keyword matches
             for (keyword, (skill_name, weight)) in &self.keyword_skill_map {
                 if content_lower.contains(keyword) {
-                    let entry = skill_scores.entry(skill_name.clone()).or_insert((0.0, Vec::new(), Vec::new()));
+                    let entry = skill_scores.entry(skill_name.clone()).or_insert((
+                        0.0,
+                        Vec::new(),
+                        Vec::new(),
+                    ));
                     entry.0 += weight;
                     if !entry.1.contains(keyword) {
                         entry.1.push(keyword.to_string());
@@ -254,7 +269,9 @@ impl SkillRecommender {
                 !enabled_set.contains(skill_name.as_str()) && *score > 0.5
             })
             .map(|(skill_name, (score, reasons, keywords))| {
-                let skill_desc = self.skill_registry.get(&skill_name)
+                let skill_desc = self
+                    .skill_registry
+                    .get(&skill_name)
                     .map(|s| s.description.clone())
                     .unwrap_or_else(|| skill_name.clone());
 
@@ -272,7 +289,11 @@ impl SkillRecommender {
             .collect();
 
         // Sort by confidence (highest first)
-        recommendations.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        recommendations.sort_by(|a, b| {
+            b.confidence
+                .partial_cmp(&a.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         // Limit to top 3 recommendations
         recommendations.truncate(3);
@@ -319,7 +340,10 @@ impl SkillRecommender {
         }
 
         if score > 2.0 {
-            reasons.push(format!("Strong indication of {} needs", skill_display.to_lowercase()));
+            reasons.push(format!(
+                "Strong indication of {} needs",
+                skill_display.to_lowercase()
+            ));
         }
 
         reasons
@@ -338,11 +362,12 @@ mod tests {
     #[test]
     fn test_recommend_file_ops() {
         let recommender = create_test_recommender();
-        let history = vec![
-            ("user".to_string(), "Read the file at /tmp/test.txt".to_string()),
-        ];
+        let history = vec![(
+            "user".to_string(),
+            "Read the file at /tmp/test.txt".to_string(),
+        )];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         assert!(!recommendations.is_empty());
         let rec = &recommendations[0];
         assert_eq!(rec.skill_name, "file_ops");
@@ -352,11 +377,12 @@ mod tests {
     #[test]
     fn test_recommend_code_analysis() {
         let recommender = create_test_recommender();
-        let history = vec![
-            ("user".to_string(), "Search for all functions named 'test' in the codebase".to_string()),
-        ];
+        let history = vec![(
+            "user".to_string(),
+            "Search for all functions named 'test' in the codebase".to_string(),
+        )];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         assert!(!recommendations.is_empty());
         let rec = &recommendations[0];
         assert_eq!(rec.skill_name, "code_analysis");
@@ -365,11 +391,12 @@ mod tests {
     #[test]
     fn test_recommend_web_search() {
         let recommender = create_test_recommender();
-        let history = vec![
-            ("user".to_string(), "Make an HTTP request to the API endpoint".to_string()),
-        ];
+        let history = vec![(
+            "user".to_string(),
+            "Make an HTTP request to the API endpoint".to_string(),
+        )];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         assert!(!recommendations.is_empty());
         let rec = &recommendations[0];
         assert_eq!(rec.skill_name, "web_search");
@@ -378,11 +405,9 @@ mod tests {
     #[test]
     fn test_already_enabled_not_recommended() {
         let recommender = create_test_recommender();
-        let history = vec![
-            ("user".to_string(), "Read the file".to_string()),
-        ];
+        let history = vec![("user".to_string(), "Read the file".to_string())];
         let recommendations = recommender.recommend_skills(&history, &["file_ops".to_string()]);
-        
+
         // Should not recommend file_ops since it's already enabled
         assert!(recommendations.is_empty() || recommendations[0].skill_name != "file_ops");
     }
@@ -390,11 +415,12 @@ mod tests {
     #[test]
     fn test_multiple_recommendations() {
         let recommender = create_test_recommender();
-        let history = vec![
-            ("user".to_string(), "Read the file and search for patterns in the code".to_string()),
-        ];
+        let history = vec![(
+            "user".to_string(),
+            "Read the file and search for patterns in the code".to_string(),
+        )];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         // Should recommend at least file_ops or code_analysis
         assert!(recommendations.len() <= 3);
         for rec in &recommendations {
@@ -407,10 +433,13 @@ mod tests {
         let recommender = create_test_recommender();
         let history = vec![
             ("user".to_string(), "Hello, how are you?".to_string()),
-            ("assistant".to_string(), "I'm doing well, thank you!".to_string()),
+            (
+                "assistant".to_string(),
+                "I'm doing well, thank you!".to_string(),
+            ),
         ];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         // Generic conversation shouldn't trigger many recommendations
         assert!(recommendations.is_empty() || recommendations.iter().all(|r| r.confidence < 0.5));
     }
@@ -419,11 +448,14 @@ mod tests {
     fn test_system_message_ignored() {
         let recommender = create_test_recommender();
         let history = vec![
-            ("system".to_string(), "You are a helpful assistant with file_ops enabled".to_string()),
+            (
+                "system".to_string(),
+                "You are a helpful assistant with file_ops enabled".to_string(),
+            ),
             ("user".to_string(), "Hello".to_string()),
         ];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         // System message should be ignored
         assert!(recommendations.is_empty());
     }
@@ -431,11 +463,9 @@ mod tests {
     #[test]
     fn test_keyword_matching_case_insensitive() {
         let recommender = create_test_recommender();
-        let history = vec![
-            ("user".to_string(), "READ THE FILE".to_string()),
-        ];
+        let history = vec![("user".to_string(), "READ THE FILE".to_string())];
         let recommendations = recommender.recommend_skills(&history, &[]);
-        
+
         assert!(!recommendations.is_empty());
         assert_eq!(recommendations[0].skill_name, "file_ops");
     }

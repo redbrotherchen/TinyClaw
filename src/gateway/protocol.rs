@@ -164,7 +164,6 @@ impl ResponseError {
             },
         }
     }
-
 }
 
 /// JSON-RPC 2.0 error codes
@@ -344,7 +343,7 @@ mod tests {
     fn test_request_standard_deserialization() {
         let json = r#"{"id": "1", "method": "ping", "params": {}}"#;
         let request: Request = serde_json::from_str(json).unwrap();
-        
+
         assert_eq!(request.method(), "ping");
         assert_eq!(request.id(), Some("1"));
     }
@@ -353,7 +352,7 @@ mod tests {
     fn test_request_notification_deserialization() {
         let json = r#"{"method": "ping", "params": {}}"#;
         let request: Request = serde_json::from_str(json).unwrap();
-        
+
         assert_eq!(request.method(), "ping");
         assert_eq!(request.id(), None);
     }
@@ -365,16 +364,17 @@ mod tests {
             method: "ping".to_string(),
             params: serde_json::json!({}),
         });
-        
+
         let json = serde_json::to_string(&request).unwrap();
         assert!(json.contains("ping"));
     }
 
     #[test]
     fn test_response_success() {
-        let response = ResponseSuccess::new(Some("1".to_string()), serde_json::json!({"status": "ok"}));
+        let response =
+            ResponseSuccess::new(Some("1".to_string()), serde_json::json!({"status": "ok"}));
         let json = serde_json::to_string(&response).unwrap();
-        
+
         assert!(json.contains("result"));
         assert!(json.contains("ok"));
     }
@@ -383,7 +383,7 @@ mod tests {
     fn test_response_error() {
         let response = ResponseError::new(Some("1".to_string()), "ERROR_CODE", "Error message");
         let json = serde_json::to_string(&response).unwrap();
-        
+
         assert!(json.contains("error"));
         assert!(json.contains("ERROR_CODE"));
         assert!(json.contains("Error message"));
@@ -398,7 +398,7 @@ mod tests {
             serde_json::json!({"key": "value"}),
         );
         let json = serde_json::to_string(&response).unwrap();
-        
+
         assert!(json.contains("data"));
     }
 
@@ -406,7 +406,7 @@ mod tests {
     fn test_response_success_without_id() {
         let response = ResponseSuccess::new(None, serde_json::json!("pong"));
         let json = serde_json::to_string(&response).unwrap();
-        
+
         assert!(!json.contains("id"));
     }
 
@@ -417,7 +417,7 @@ mod tests {
             params: None,
         };
         let json = serde_json::to_string(&response).unwrap();
-        
+
         assert!(json.contains("ping"));
     }
 

@@ -1,0 +1,25 @@
+[
+  {
+    "stepTitle": "TinyClaw 升级配置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "升级前请先备份配置与密钥数据，升级过程中会保留应用资源目录中的配置与历史数据。"
+      },
+      {
+        "type": "text",
+        "field": "launcher_port",
+        "label": "Web 管理端口",
+        "initValue": "18801",
+        "rules": [
+          { "required": true, "message": "请输入端口号" },
+          { "pattern": "^[0-9]+$", "message": "请输入有效的端口号" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "升级完成后访问 http://< NAS地址 >:18801/admin.html 打开管理界面。"
+      }
+    ]
+  }
+]

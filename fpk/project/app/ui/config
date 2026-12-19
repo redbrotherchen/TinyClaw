@@ -1,0 +1,15 @@
+{
+    ".url": {
+        "tinyclaw.Application":
+        {
+            "title": "TinyClaw",
+            "desc": "TinyClaw AI Agent Admin UI",
+            "icon": "images/icon_{0}.png",
+            "type": "url",
+            "port": "18801",
+            "protocol": "http",
+            "url": "/admin/admin.html",
+            "allUsers": true
+        }
+    }
+}

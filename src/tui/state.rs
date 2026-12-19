@@ -1,7 +1,7 @@
 //! TUI application state
 
+use crate::tui::gateway_client::{ToolCallPreview, TuiGatewayStatus};
 use crate::types::{Message, SessionHistory};
-use crate::tui::gateway_client::{TuiGatewayStatus, ToolCallPreview};
 use std::collections::HashMap;
 
 /// Agent activity type
@@ -668,10 +668,8 @@ impl AppState {
     pub fn add_session(&mut self, session_id: String) {
         if !self.sessions.contains(&session_id) {
             self.sessions.push(session_id.clone());
-            self.session_histories.insert(
-                session_id.clone(),
-                SessionHistory::new(session_id.clone()),
-            );
+            self.session_histories
+                .insert(session_id.clone(), SessionHistory::new(session_id.clone()));
         }
     }
 
@@ -785,9 +783,8 @@ impl AppState {
 
     /// Get input history position display string (e.g., "3/10" or None)
     pub fn input_history_position(&self) -> Option<String> {
-        self.input_history_index.map(|idx| {
-            format!("{}/{}", idx + 1, self.input_history.len())
-        })
+        self.input_history_index
+            .map(|idx| format!("{}/{}", idx + 1, self.input_history.len()))
     }
 
     /// Reset input history navigation state
@@ -799,7 +796,7 @@ impl AppState {
     /// Get completion candidates for the current input
     pub fn get_completion_candidates(&self) -> Vec<String> {
         let input = &self.input_buffer;
-        
+
         // If input starts with ':', complete command names
         if input.starts_with(':') {
             let prefix = input.to_lowercase();
@@ -812,7 +809,7 @@ impl AppState {
             candidates.dedup();
             return candidates;
         }
-        
+
         // For regular input, could add skill names or other completions
         // For now, return session IDs as candidates
         let prefix = input.to_lowercase();
@@ -886,7 +883,8 @@ impl AppState {
         if query.is_empty() {
             return TUI_COMMANDS.iter().collect();
         }
-        TUI_COMMANDS.iter()
+        TUI_COMMANDS
+            .iter()
             .filter(|cmd| {
                 cmd.full_name.to_lowercase().contains(&query)
                     || cmd.description.to_lowercase().contains(&query)
@@ -930,12 +928,13 @@ impl AppState {
         let query_lower = query.to_lowercase();
         let messages = self.get_current_messages();
         // Collect indices first to avoid borrow conflict
-        let matching_indices: Vec<usize> = messages.iter()
+        let matching_indices: Vec<usize> = messages
+            .iter()
             .enumerate()
             .filter(|(_, msg)| msg.content.to_lowercase().contains(&query_lower))
             .map(|(idx, _)| idx)
             .collect();
-        
+
         self.search_results = matching_indices;
 
         if !self.search_results.is_empty() {
@@ -1084,7 +1083,10 @@ impl AppState {
         self.token_output_total += output_tokens as u64;
 
         // Update per-session tracking
-        let entry = self.token_usage_by_session.entry(session_id.to_string()).or_insert((0, 0));
+        let entry = self
+            .token_usage_by_session
+            .entry(session_id.to_string())
+            .or_insert((0, 0));
         entry.0 += input_tokens as u64;
         entry.1 += output_tokens as u64;
     }
@@ -1098,7 +1100,10 @@ impl AppState {
     /// Get token usage for a specific session
     #[allow(dead_code)]
     pub fn session_tokens(&self, session_id: &str) -> (u64, u64) {
-        self.token_usage_by_session.get(session_id).copied().unwrap_or((0, 0))
+        self.token_usage_by_session
+            .get(session_id)
+            .copied()
+            .unwrap_or((0, 0))
     }
 
     /// Format token count for display (e.g., "1.2K", "3.5M")
@@ -1120,5 +1125,4 @@ impl AppState {
             Self::format_token_count(self.token_output_total)
         )
     }
-
 }

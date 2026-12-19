@@ -4,9 +4,9 @@
 //! in the background, with state tracking and progress reporting.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use parking_lot::RwLock;
 use uuid::Uuid;
 
 /// Task state
@@ -188,7 +188,11 @@ impl Task {
                 TaskState::Failed | TaskState::Cancelled => 0,
             }
         } else {
-            let completed = self.steps.iter().filter(|s| s.completed_at.is_some()).count();
+            let completed = self
+                .steps
+                .iter()
+                .filter(|s| s.completed_at.is_some())
+                .count();
             let total = self.steps.len();
             ((completed as f64 / total as f64) * 100.0) as u8
         }
@@ -256,7 +260,7 @@ mod tests {
         task.add_step("Step 1");
         task.add_step("Step 2");
         assert_eq!(task.steps.len(), 2);
-        
+
         task.complete_step("Result 1", true);
         assert!(task.steps[0].success);
         assert!(task.steps[1].result.is_none());
@@ -294,17 +298,17 @@ mod tests {
     fn test_task_progress() {
         let mut task = Task::new("Test task", "session1");
         assert_eq!(task.progress_percent(), 0);
-        
+
         task.add_step("Step 1");
         task.add_step("Step 2");
         assert_eq!(task.progress_percent(), 0); // No steps completed yet
-        
+
         task.start();
         assert_eq!(task.progress_percent(), 0); // Running but no steps completed
-        
+
         task.complete_step("R1", true);
         assert_eq!(task.progress_percent(), 50); // 1/2 steps = 50%
-        
+
         task.complete_step("R2", true);
         assert_eq!(task.progress_percent(), 100); // 2/2 steps = 100%
     }
@@ -313,13 +317,13 @@ mod tests {
     fn test_task_is_terminal() {
         let mut task = Task::new("Test", "s1");
         assert!(!task.is_terminal());
-        
+
         task.start();
         assert!(!task.is_terminal());
-        
+
         task.complete("Done");
         assert!(task.is_terminal());
-        
+
         let mut task2 = Task::new("Test", "s1");
         task2.start();
         task2.fail("Error");

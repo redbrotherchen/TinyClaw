@@ -44,10 +44,10 @@ pub struct UserPreference {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum PreferenceCategory {
-    Style,      // Communication style preferences
-    Technical,  // Technical preferences (language, tools, etc.)
-    Process,    // Process preferences (how to work)
-    General,    // General preferences
+    Style,     // Communication style preferences
+    Technical, // Technical preferences (language, tools, etc.)
+    Process,   // Process preferences (how to work)
+    General,   // General preferences
 }
 
 /// A question that was raised but not yet answered
@@ -111,40 +111,114 @@ fn current_timestamp() -> u64 {
 
 /// Keywords that indicate a decision or conclusion
 const DECISION_KEYWORDS: &[&str] = &[
-    "decided", "concluded", "agreed", "chosen", "selected",
-    "will use", "going to", "plan to", "should", "must",
-    "will do", "let's", "best approach", "recommend",
+    "decided",
+    "concluded",
+    "agreed",
+    "chosen",
+    "selected",
+    "will use",
+    "going to",
+    "plan to",
+    "should",
+    "must",
+    "will do",
+    "let's",
+    "best approach",
+    "recommend",
 ];
 
 /// Keywords that indicate a user preference
 const PREFERENCE_KEYWORDS: &[&str] = &[
-    "prefer", "like", "dislike", "want", "don't want",
-    "I usually", "I like", "I hate", "I need", "I don't like",
-    "always", "never", "best if", "better to",
+    "prefer",
+    "like",
+    "dislike",
+    "want",
+    "don't want",
+    "I usually",
+    "I like",
+    "I hate",
+    "I need",
+    "I don't like",
+    "always",
+    "never",
+    "best if",
+    "better to",
 ];
 
 /// Keywords that indicate a question
 const QUESTION_KEYWORDS: &[&str] = &[
-    "how do I", "how can I", "what is", "what are", "when",
-    "where", "why", "can you", "could you", "would you",
-    "should I", "which", "who", "?",
+    "how do I",
+    "how can I",
+    "what is",
+    "what are",
+    "when",
+    "where",
+    "why",
+    "can you",
+    "could you",
+    "would you",
+    "should I",
+    "which",
+    "who",
+    "?",
 ];
 
 /// Keywords that indicate technical topics
 const TECHNICAL_TOPICS: &[&str] = &[
-    "rust", "python", "javascript", "typescript", "java", "go", "c++",
-    "api", "http", "database", "sql", "nosql", "redis", "cache",
-    "docker", "kubernetes", "git", "github", "ci/cd", "deployment",
-    "frontend", "backend", "fullstack", "microservice", "server",
-    "code", "function", "class", "module", "package", "library",
-    "bug", "error", "crash", "performance", "optimization",
+    "rust",
+    "python",
+    "javascript",
+    "typescript",
+    "java",
+    "go",
+    "c++",
+    "api",
+    "http",
+    "database",
+    "sql",
+    "nosql",
+    "redis",
+    "cache",
+    "docker",
+    "kubernetes",
+    "git",
+    "github",
+    "ci/cd",
+    "deployment",
+    "frontend",
+    "backend",
+    "fullstack",
+    "microservice",
+    "server",
+    "code",
+    "function",
+    "class",
+    "module",
+    "package",
+    "library",
+    "bug",
+    "error",
+    "crash",
+    "performance",
+    "optimization",
 ];
 
 /// Keywords for conversation topics
 const TOPIC_KEYWORDS: &[&str] = &[
-    "project", "task", "meeting", "design", "architecture",
-    "implementation", "testing", "review", "debug", "refactor",
-    "documentation", "deployment", "production", "feature",
+    "project",
+    "task",
+    "meeting",
+    "design",
+    "architecture",
+    "implementation",
+    "testing",
+    "review",
+    "debug",
+    "refactor",
+    "documentation",
+    "deployment",
+    "production",
+    "feature",
 ];
 
 impl ConversationSummary {
@@ -213,10 +287,10 @@ impl ConversationSummary {
     /// Add or update a topic
     fn add_topic(&mut self, name: String) {
         let now = current_timestamp();
-        
+
         // Check if topic already exists
         let existing_index = self.topics.iter().position(|t| t.name == name);
-        
+
         if let Some(idx) = existing_index {
             // Mark all as not active first
             for t in &mut self.topics {
@@ -243,12 +317,15 @@ impl ConversationSummary {
             for t in &mut self.topics {
                 t.is_active = false;
             }
-            self.topics.insert(0, Topic {
-                name,
-                mention_count: 1,
-                last_mentioned: now,
-                is_active: true,
-            });
+            self.topics.insert(
+                0,
+                Topic {
+                    name,
+                    mention_count: 1,
+                    last_mentioned: now,
+                    is_active: true,
+                },
+            );
         }
     }
 
@@ -262,11 +339,13 @@ impl ConversationSummary {
                 // Try to extract the decision context
                 if let Some(sentence) = self.extract_relevant_sentence(&combined, keyword) {
                     // Avoid duplicates (check last 3 decisions)
-                    let is_duplicate = self.decisions.iter()
+                    let is_duplicate = self
+                        .decisions
+                        .iter()
                         .rev()
                         .take(3)
                         .any(|d| d.description.contains(&sentence[..sentence.len().min(30)]));
-                    
+
                     if !is_duplicate && !sentence.is_empty() && sentence.len() > 10 {
                         self.decisions.push(Decision {
                             description: sentence,
@@ -291,20 +370,28 @@ impl ConversationSummary {
             if user_lower.contains(keyword) {
                 if let Some(sentence) = self.extract_relevant_sentence(user_message, keyword) {
                     // Determine category
-                    let category = if TECHNICAL_TOPICS.iter().any(|t| sentence.to_lowercase().contains(t)) {
+                    let category = if TECHNICAL_TOPICS
+                        .iter()
+                        .any(|t| sentence.to_lowercase().contains(t))
+                    {
                         PreferenceCategory::Technical
-                    } else if ["step", "process", "workflow", "order", "approach"].iter().any(|p| sentence.to_lowercase().contains(p)) {
+                    } else if ["step", "process", "workflow", "order", "approach"]
+                        .iter()
+                        .any(|p| sentence.to_lowercase().contains(p))
+                    {
                         PreferenceCategory::Process
                     } else {
                         PreferenceCategory::General
                     };
 
                     // Check for duplicates
-                    let is_duplicate = self.preferences.iter()
+                    let is_duplicate = self
+                        .preferences
+                        .iter()
                         .rev()
                         .take(3)
                         .any(|p| p.description.contains(&sentence[..sentence.len().min(20)]));
-                    
+
                     if !is_duplicate && !sentence.is_empty() && sentence.len() > 10 {
                         self.preferences.push(UserPreference {
                             description: sentence,
@@ -332,20 +419,26 @@ impl ConversationSummary {
             if user_message.to_lowercase().contains(keyword) {
                 if let Some(sentence) = self.extract_relevant_sentence(user_message, keyword) {
                     // Mark similar existing questions as answered
-                    let is_answered = self.open_questions.iter()
+                    let is_answered = self
+                        .open_questions
+                        .iter()
                         .any(|q| q.question.to_lowercase().contains(keyword));
-                    
+
                     if is_answered {
                         // Remove the answered question
-                        self.open_questions.retain(|q| !q.question.to_lowercase().contains(keyword));
+                        self.open_questions
+                            .retain(|q| !q.question.to_lowercase().contains(keyword));
                     }
 
                     // Add new question if it looks substantive
-                    if sentence.len() > 15 && !sentence.contains("what is your") && !sentence.contains("do you") {
+                    if sentence.len() > 15
+                        && !sentence.contains("what is your")
+                        && !sentence.contains("do you")
+                    {
                         // Check for duplicates
-                        let is_duplicate = self.open_questions.iter()
-                            .any(|q| q.question == sentence);
-                        
+                        let is_duplicate =
+                            self.open_questions.iter().any(|q| q.question == sentence);
+
                         if !is_duplicate {
                             self.open_questions.push(OpenQuestion {
                                 question: sentence,
@@ -390,7 +483,9 @@ impl ConversationSummary {
         let mut parts: Vec<String> = Vec::new();
 
         if !self.topics.is_empty() {
-            let topic_names: Vec<&str> = self.topics.iter()
+            let topic_names: Vec<&str> = self
+                .topics
+                .iter()
                 .take(3)
                 .map(|t| t.name.as_str())
                 .collect();
@@ -417,7 +512,7 @@ impl ConversationSummary {
     /// Extract a relevant sentence containing the keyword
     fn extract_relevant_sentence(&self, text: &str, keyword: &str) -> Option<String> {
         let keyword_lower = keyword.to_lowercase();
-        
+
         for sentence in text.split(&['.', '!', '?', '\n'][..]) {
             let sentence_lower = sentence.to_lowercase();
             if sentence_lower.contains(&keyword_lower) {
@@ -454,7 +549,9 @@ impl ConversationSummary {
         }
 
         if !self.topics.is_empty() {
-            let active_topics: Vec<&str> = self.topics.iter()
+            let active_topics: Vec<&str> = self
+                .topics
+                .iter()
                 .take(5)
                 .map(|t| t.name.as_str())
                 .collect();
@@ -471,7 +568,8 @@ impl ConversationSummary {
         if !self.preferences.is_empty() {
             parts.push("\n### User Preferences\n".to_string());
             for pref in self.preferences.iter().take(5) {
-                parts.push(format!("- [{}] {}", 
+                parts.push(format!(
+                    "- [{}] {}",
                     match pref.category {
                         PreferenceCategory::Style => "Style",
                         PreferenceCategory::Technical => "Technical",
@@ -547,8 +645,11 @@ mod tests {
     #[test]
     fn test_update_with_user_message() {
         let mut summary = ConversationSummary::new("test");
-        summary.update("How do I use Rust's error handling?", "You can use Result<T, E> type...");
-        
+        summary.update(
+            "How do I use Rust's error handling?",
+            "You can use Result<T, E> type...",
+        );
+
         assert_eq!(summary.turn_count, 1);
         assert!(!summary.current_focus.is_empty());
         assert!(!summary.overview.is_empty());
@@ -557,9 +658,15 @@ mod tests {
     #[test]
     fn test_topic_tracking() {
         let mut summary = ConversationSummary::new("test");
-        summary.update("I'm working on a Rust project", "Great! Rust is a systems programming language...");
-        summary.update("Tell me more about Rust concurrency", "Rust has async/await support...");
-        
+        summary.update(
+            "I'm working on a Rust project",
+            "Great! Rust is a systems programming language...",
+        );
+        summary.update(
+            "Tell me more about Rust concurrency",
+            "Rust has async/await support...",
+        );
+
         // Should have tracked rust as a topic
         assert!(!summary.topics.is_empty());
         let rust_topic = summary.topics.iter().find(|t| t.name == "rust");
@@ -570,8 +677,11 @@ mod tests {
     #[test]
     fn test_decision_extraction() {
         let mut summary = ConversationSummary::new("test");
-        summary.update("Which approach should I use?", "I recommend using async/await. It's the modern approach in Rust.");
-        
+        summary.update(
+            "Which approach should I use?",
+            "I recommend using async/await. It's the modern approach in Rust.",
+        );
+
         // The recommendation might be extracted as a decision-like statement
         // (this is a weak test since extraction is keyword-based)
         assert!(summary.turn_count == 1);
@@ -580,8 +690,11 @@ mod tests {
     #[test]
     fn test_question_tracking() {
         let mut summary = ConversationSummary::new("test");
-        summary.update("How does async/await work in Rust?", "It's a language feature that...");
-        
+        summary.update(
+            "How does async/await work in Rust?",
+            "It's a language feature that...",
+        );
+
         // Question should be tracked
         assert!(!summary.open_questions.is_empty() || summary.turn_count == 1);
     }
@@ -590,7 +703,7 @@ mod tests {
     fn test_preference_extraction() {
         let mut summary = ConversationSummary::new("test");
         summary.update("I prefer using async/await over threads", "Understood!");
-        
+
         // Preference should be tracked
         assert!(!summary.preferences.is_empty() || summary.turn_count == 1);
     }
@@ -598,11 +711,17 @@ mod tests {
     #[test]
     fn test_system_prompt_generation() {
         let mut summary = ConversationSummary::new("test");
-        summary.update("Tell me about Rust", "Rust is a systems programming language focused on safety and performance.");
-        summary.update("What's the best error handling approach?", "Use Result<T, E> for recoverable errors.");
-        
+        summary.update(
+            "Tell me about Rust",
+            "Rust is a systems programming language focused on safety and performance.",
+        );
+        summary.update(
+            "What's the best error handling approach?",
+            "Use Result<T, E> for recoverable errors.",
+        );
+
         let prompt = summary.to_system_prompt();
-        
+
         // Should include summary section when conversation has content
         if summary.needs_summary() {
             assert!(prompt.contains("Conversation Summary"));
@@ -612,10 +731,10 @@ mod tests {
     #[test]
     fn test_manager_multiple_sessions() {
         let mut manager = ConversationSummaryManager::new();
-        
+
         manager.record_turn("session1", "Hello", "Hi there!");
         manager.record_turn("session2", "Hi", "Hello!");
-        
+
         // Check session1
         {
             let summary1 = manager.get_summary("session1");

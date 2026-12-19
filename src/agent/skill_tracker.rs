@@ -11,11 +11,11 @@
 //! - Provides skill performance insights for recommendations
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
-use parking_lot::RwLock;
 use tracing::{debug, info};
 
 /// Statistics for a single skill's effectiveness
@@ -61,10 +61,15 @@ impl SkillStats {
     }
 
     /// Record a skill activation with outcome
-    pub fn record_activation(&mut self, success: bool, _quality_score: Option<f32>, co_occurrences: &[String]) {
+    pub fn record_activation(
+        &mut self,
+        success: bool,
+        _quality_score: Option<f32>,
+        co_occurrences: &[String],
+    ) {
         self.activation_count += 1;
         let now = Utc::now();
-        
+
         if self.first_seen.is_none() {
             self.first_seen = Some(now);
         }
@@ -75,7 +80,7 @@ impl SkillStats {
         } else {
             self.failure_count += 1;
         }
-        
+
         self.success_rate = if self.activation_count > 0 {
             self.success_count as f32 / self.activation_count as f32
         } else {
@@ -85,7 +90,9 @@ impl SkillStats {
         // Update co-occurrence counts
         for co_skill in co_occurrences {
             if *co_skill != self.skill_name {
-                let existing = self.often_co_occurs_with.iter_mut()
+                let existing = self
+                    .often_co_occurs_with
+                    .iter_mut()
                     .find(|(name, _)| *name == *co_skill);
                 if let Some((_, count)) = existing {
                     *count += 1;
@@ -94,7 +101,7 @@ impl SkillStats {
                 }
             }
         }
-        
+
         // Sort by count descending and keep top 10
         self.often_co_occurs_with.sort_by(|a, b| b.1.cmp(&a.1));
         self.often_co_occurs_with.truncate(10);
@@ -216,35 +223,48 @@ impl SkillTracker {
             max_turn_records: 1000,
         };
         let arc = Arc::new(tracker);
-        
+
         // Try to load existing data
         if let Err(e) = arc.load() {
             tracing::warn!("Failed to load skill tracker data: {}", e);
         }
-        
-        info!("Skill tracker initialized with persistence: {}", persist_path);
+
+        info!(
+            "Skill tracker initialized with persistence: {}",
+            persist_path
+        );
         arc
     }
 
     /// Record skill activations for a turn
-    pub fn record_turn_skills(&self, turn_id: &str, session_id: &str, active_skills: &[String], success: bool, had_accomplishment: bool) {
+    pub fn record_turn_skills(
+        &self,
+        turn_id: &str,
+        session_id: &str,
+        active_skills: &[String],
+        success: bool,
+        had_accomplishment: bool,
+    ) {
         let timestamp = Utc::now();
         let active_skills_vec: Vec<String> = active_skills.to_vec();
-        
+
         // Record per-skill statistics
         {
             let mut stats = self.skill_stats.write();
             for skill_name in &active_skills_vec {
-                let skill_stats = stats.entry(skill_name.clone()).or_insert_with(|| SkillStats::new(skill_name.clone()));
-                
+                let skill_stats = stats
+                    .entry(skill_name.clone())
+                    .or_insert_with(|| SkillStats::new(skill_name.clone()));
+
                 // Get co-occurring skills (other than this one)
-                let co_occurrences: Vec<String> = active_skills_vec.iter()
+                let co_occurrences: Vec<String> = active_skills_vec
+                    .iter()
                     .filter(|s| *s != skill_name)
                     .cloned()
                     .collect();
-                
+
                 skill_stats.record_activation(success, None, &co_occurrences);
-                
+
                 if had_accomplishment {
                     skill_stats.record_accomplishment();
                 }
@@ -269,7 +289,10 @@ impl SkillTracker {
             }
         }
 
-        debug!("Recorded skill activations for turn {}: {:?}", turn_id, active_skills_vec);
+        debug!(
+            "Recorded skill activations for turn {}: {:?}",
+            turn_id, active_skills_vec
+        );
         self.persist();
     }
 
@@ -278,7 +301,7 @@ impl SkillTracker {
     pub fn update_quality_for_skills(&self, session_id: &str, quality_score: f32) {
         let mut stats = self.skill_stats.write();
         let activations = self.turn_activations.read();
-        
+
         // Find all skills that were active in this session
         let mut session_skills: HashSet<String> = HashSet::new();
         for activation in activations.iter().rev() {
@@ -312,12 +335,17 @@ impl SkillTracker {
     pub fn generate_effectiveness_report(&self) -> SkillEffectivenessReport {
         let stats = self.skill_stats.read();
         let all_stats: Vec<SkillStats> = stats.values().cloned().collect();
-        
+
         // Find most/least effective
-        let mut sorted_by_success: Vec<&SkillStats> = all_stats.iter()
+        let mut sorted_by_success: Vec<&SkillStats> = all_stats
+            .iter()
             .filter(|s| s.activation_count >= 3) // Min 3 activations for meaningful ranking
             .collect();
-        sorted_by_success.sort_by(|a, b| b.success_rate.partial_cmp(&a.success_rate).unwrap_or(std::cmp::Ordering::Equal));
+        sorted_by_success.sort_by(|a, b| {
+            b.success_rate
+                .partial_cmp(&a.success_rate)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         let most_effective = sorted_by_success.first().map(|s| s.skill_name.clone());
         let least_effective = sorted_by_success.last().map(|s| s.skill_name.clone());
@@ -370,12 +398,21 @@ impl SkillTracker {
                 insight_type = SkillInsightType::InsufficientData;
                 description = format!("Skill '{}' has only been activated {} times, not enough data for meaningful insights.", skill.skill_name, skill.activation_count);
                 effectiveness = 0.0;
-                recommendation = format!("Continue using '{}' to gather more data.", skill.skill_name);
+                recommendation =
+                    format!("Continue using '{}' to gather more data.", skill.skill_name);
             } else if skill.success_rate >= 0.8 {
                 insight_type = SkillInsightType::HighlyEffective;
-                description = format!("Skill '{}' has a {:.0}% success rate over {} activations.", skill.skill_name, skill.success_rate * 100.0, skill.activation_count);
+                description = format!(
+                    "Skill '{}' has a {:.0}% success rate over {} activations.",
+                    skill.skill_name,
+                    skill.success_rate * 100.0,
+                    skill.activation_count
+                );
                 effectiveness = skill.success_rate;
-                recommendation = format!("Highly effective! Consider using '{}' more often for similar tasks.", skill.skill_name);
+                recommendation = format!(
+                    "Highly effective! Consider using '{}' more often for similar tasks.",
+                    skill.skill_name
+                );
             } else if skill.success_rate < 0.4 {
                 insight_type = SkillInsightType::LowEffectiveness;
                 description = format!("Skill '{}' has a low {:.0}% success rate. Consider if this skill is being applied appropriately.", skill.skill_name, skill.success_rate * 100.0);
@@ -385,10 +422,24 @@ impl SkillTracker {
                 // Check for synergy
                 if !skill.often_co_occurs_with.is_empty() && skill.success_rate >= 0.6 {
                     insight_type = SkillInsightType::GoodSynergy;
-                    let co_skills: Vec<String> = skill.often_co_occurs_with.iter().take(3).map(|(s, _)| s.clone()).collect();
-                    description = format!("Skill '{}' often works well with {:?}. Success rate: {:.0}%", skill.skill_name, co_skills, skill.success_rate * 100.0);
+                    let co_skills: Vec<String> = skill
+                        .often_co_occurs_with
+                        .iter()
+                        .take(3)
+                        .map(|(s, _)| s.clone())
+                        .collect();
+                    description = format!(
+                        "Skill '{}' often works well with {:?}. Success rate: {:.0}%",
+                        skill.skill_name,
+                        co_skills,
+                        skill.success_rate * 100.0
+                    );
                     effectiveness = skill.success_rate;
-                    recommendation = format!("Try using '{}' together with {} for better results.", skill.skill_name, co_skills.join(", "));
+                    recommendation = format!(
+                        "Try using '{}' together with {} for better results.",
+                        skill.skill_name,
+                        co_skills.join(", ")
+                    );
                 } else {
                     // Neutral - not declining but not highly effective either
                     continue;
@@ -405,7 +456,11 @@ impl SkillTracker {
         }
 
         // Sort by effectiveness descending (highly effective first)
-        insights.sort_by(|a, b| b.effectiveness.partial_cmp(&a.effectiveness).unwrap_or(std::cmp::Ordering::Equal));
+        insights.sort_by(|a, b| {
+            b.effectiveness
+                .partial_cmp(&a.effectiveness)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         insights.truncate(10); // Top 10 insights
 
         insights
@@ -414,9 +469,16 @@ impl SkillTracker {
     /// Get skill effectiveness for recommendation weighting
     #[allow(dead_code)]
     pub fn get_effectiveness_for_skill(&self, skill_name: &str) -> f32 {
-        self.skill_stats.read()
+        self.skill_stats
+            .read()
             .get(skill_name)
-            .map(|s| if s.activation_count >= 3 { s.success_rate } else { 0.5 }) // Default 0.5 for new skills
+            .map(|s| {
+                if s.activation_count >= 3 {
+                    s.success_rate
+                } else {
+                    0.5
+                }
+            }) // Default 0.5 for new skills
             .unwrap_or(0.5)
     }
 
@@ -478,7 +540,7 @@ impl SkillTracker {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
 
         *self.skill_stats.write() = data.skill_stats;
-        
+
         let mut activations = self.turn_activations.write();
         for activation in data.turn_activations {
             activations.push_back(activation);
@@ -505,7 +567,7 @@ impl SkillTracker {
         let stats = self.skill_stats.read();
         let total_activations: usize = stats.values().map(|s| s.activation_count).sum();
         let total_turns = self.turn_activations.read().len();
-        
+
         SkillTrackerSummary {
             total_skills_tracked: stats.len(),
             total_activations,
@@ -539,9 +601,9 @@ mod tests {
     #[test]
     fn test_record_single_activation() {
         let tracker = create_test_tracker();
-        
+
         tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string()], true, true);
-        
+
         let stats = tracker.get_skill_stats("file_ops");
         assert!(stats.is_some());
         let stats = stats.unwrap();
@@ -554,28 +616,40 @@ mod tests {
     #[test]
     fn test_record_multiple_skills() {
         let tracker = create_test_tracker();
-        
-        tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string(), "code_analysis".to_string()], true, false);
-        
+
+        tracker.record_turn_skills(
+            "turn1",
+            "session1",
+            &["file_ops".to_string(), "code_analysis".to_string()],
+            true,
+            false,
+        );
+
         let file_ops = tracker.get_skill_stats("file_ops").unwrap();
         let code_analysis = tracker.get_skill_stats("code_analysis").unwrap();
-        
+
         assert_eq!(file_ops.activation_count, 1);
         assert_eq!(code_analysis.activation_count, 1);
-        
+
         // Check co-occurrence
-        assert!(file_ops.often_co_occurs_with.iter().any(|(s, _)| s == "code_analysis"));
-        assert!(code_analysis.often_co_occurs_with.iter().any(|(s, _)| s == "file_ops"));
+        assert!(file_ops
+            .often_co_occurs_with
+            .iter()
+            .any(|(s, _)| s == "code_analysis"));
+        assert!(code_analysis
+            .often_co_occurs_with
+            .iter()
+            .any(|(s, _)| s == "file_ops"));
     }
 
     #[test]
     fn test_success_rate_calculation() {
         let tracker = create_test_tracker();
-        
+
         tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string()], true, false);
         tracker.record_turn_skills("turn2", "session1", &["file_ops".to_string()], true, false);
         tracker.record_turn_skills("turn3", "session1", &["file_ops".to_string()], false, false);
-        
+
         let stats = tracker.get_skill_stats("file_ops").unwrap();
         assert_eq!(stats.activation_count, 3);
         assert_eq!(stats.success_count, 2);
@@ -586,10 +660,10 @@ mod tests {
     #[test]
     fn test_accomplishment_tracking() {
         let tracker = create_test_tracker();
-        
+
         tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string()], true, true);
         tracker.record_turn_skills("turn2", "session1", &["file_ops".to_string()], true, false);
-        
+
         let stats = tracker.get_skill_stats("file_ops").unwrap();
         assert_eq!(stats.accomplishment_count, 1);
     }
@@ -597,12 +671,18 @@ mod tests {
     #[test]
     fn test_effectiveness_report() {
         let tracker = create_test_tracker();
-        
+
         // Record enough data for insights
         for i in 0..5 {
-            tracker.record_turn_skills(&format!("turn{}", i), "session1", &["file_ops".to_string()], i < 4, i == 2);
+            tracker.record_turn_skills(
+                &format!("turn{}", i),
+                "session1",
+                &["file_ops".to_string()],
+                i < 4,
+                i == 2,
+            );
         }
-        
+
         let report = tracker.generate_effectiveness_report();
         assert!(!report.skill_stats.is_empty());
         assert!(report.generated_at <= chrono::Utc::now());
@@ -611,7 +691,7 @@ mod tests {
     #[test]
     fn test_get_effectiveness_for_new_skill() {
         let tracker = create_test_tracker();
-        
+
         // New skill with no data should return 0.5 (neutral)
         let effectiveness = tracker.get_effectiveness_for_skill("nonexistent");
         assert!((effectiveness - 0.5).abs() < 0.01);
@@ -620,11 +700,11 @@ mod tests {
     #[test]
     fn test_get_effectiveness_for_tracked_skill() {
         let tracker = create_test_tracker();
-        
+
         tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string()], true, false);
         tracker.record_turn_skills("turn2", "session1", &["file_ops".to_string()], true, false);
         tracker.record_turn_skills("turn3", "session1", &["file_ops".to_string()], false, false);
-        
+
         let effectiveness = tracker.get_effectiveness_for_skill("file_ops");
         assert!((effectiveness - 0.667).abs() < 0.01);
     }
@@ -632,9 +712,9 @@ mod tests {
     #[test]
     fn test_skill_with_insufficient_data() {
         let tracker = create_test_tracker();
-        
+
         tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string()], true, false);
-        
+
         let report = tracker.generate_effectiveness_report();
         // With only 1 activation, should be insufficient data
         assert!(!report.insights.is_empty());
@@ -645,12 +725,12 @@ mod tests {
     #[test]
     fn test_highly_effective_skill() {
         let tracker = create_test_tracker();
-        
+
         // Record 3+ successes
         for _ in 0..5 {
             tracker.record_turn_skills("turn", "session1", &["file_ops".to_string()], true, false);
         }
-        
+
         let report = tracker.generate_effectiveness_report();
         let insight = report.insights.iter().find(|i| i.skill_name == "file_ops");
         assert!(insight.is_some());
@@ -661,12 +741,12 @@ mod tests {
     #[test]
     fn test_low_effectiveness_skill() {
         let tracker = create_test_tracker();
-        
+
         // Record 3+ failures
         for _ in 0..5 {
             tracker.record_turn_skills("turn", "session1", &["file_ops".to_string()], false, false);
         }
-        
+
         let report = tracker.generate_effectiveness_report();
         let insight = report.insights.iter().find(|i| i.skill_name == "file_ops");
         assert!(insight.is_some());
@@ -677,12 +757,18 @@ mod tests {
     #[test]
     fn test_synergy_detection() {
         let tracker = create_test_tracker();
-        
+
         // Record multiple co-occurrences with success
         for _ in 0..5 {
-            tracker.record_turn_skills("turn", "session1", &["file_ops".to_string(), "code_analysis".to_string()], true, false);
+            tracker.record_turn_skills(
+                "turn",
+                "session1",
+                &["file_ops".to_string(), "code_analysis".to_string()],
+                true,
+                false,
+            );
         }
-        
+
         let report = tracker.generate_effectiveness_report();
         // Should detect synergy between file_ops and code_analysis
         assert!(!report.synergistic_pairs.is_empty() || !report.insights.is_empty());
@@ -691,10 +777,16 @@ mod tests {
     #[test]
     fn test_summary() {
         let tracker = create_test_tracker();
-        
+
         tracker.record_turn_skills("turn1", "session1", &["file_ops".to_string()], true, false);
-        tracker.record_turn_skills("turn2", "session1", &["code_analysis".to_string()], true, false);
-        
+        tracker.record_turn_skills(
+            "turn2",
+            "session1",
+            &["code_analysis".to_string()],
+            true,
+            false,
+        );
+
         let summary = tracker.get_summary();
         assert_eq!(summary.total_skills_tracked, 2);
         assert_eq!(summary.total_activations, 2);
@@ -704,7 +796,7 @@ mod tests {
     #[test]
     fn test_empty_tracker() {
         let tracker = create_test_tracker();
-        
+
         let report = tracker.generate_effectiveness_report();
         assert!(report.skill_stats.is_empty());
         assert!(report.insights.is_empty());

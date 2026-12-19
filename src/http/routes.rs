@@ -1,18 +1,25 @@
 //! HTTP routes
 
-use crate::config::{Config, default_config_path};
-use crate::gateway::events::{Event, EventEmitter};
-use crate::gateway::session::SessionManager;
-use crate::gateway::server::ServerState;
-use crate::agent::{Agent, SkillRegistry, SessionSkillManager, Scheduler, SessionNotesManager, SessionNoteUpdate, SuggestionManager, MemoryManager, TurnHistoryManager, ContextHealthMonitor, ToolPatternLearner, SessionAccomplishmentsManager, TurnFeedbackManager, SessionProfileManager};
 use crate::agent::retry::CircuitState;
-use crate::metrics::{MetricsCollector, collector::SystemMetrics};
+use crate::agent::{
+    Agent, ContextHealthMonitor, MemoryManager, Scheduler, SessionAccomplishmentsManager,
+    SessionNoteUpdate, SessionNotesManager, SessionProfileManager, SessionSkillManager,
+    SkillRegistry, SuggestionManager, ToolPatternLearner, TurnFeedbackManager, TurnHistoryManager,
+};
+use crate::config::{default_config_path, Config};
+use crate::gateway::events::{Event, EventEmitter};
+use crate::gateway::server::ServerState;
+use crate::gateway::session::SessionManager;
+use crate::metrics::{collector::SystemMetrics, MetricsCollector};
 use crate::preferences::{PreferencesManager, UserPreferences, UserPreferencesUpdate};
 use crate::ratelimit::RateLimiter;
-use crate::types::{SessionHistory, Role};
+use crate::types::{Role, SessionHistory};
 use axum::{
-    extract::{State, Query},
-    response::{Json, sse::{Sse, Event as SseEvent}},
+    extract::{Query, State},
+    response::{
+        sse::{Event as SseEvent, Sse},
+        Json,
+    },
     routing::{get, post},
     Router,
 };
@@ -20,13 +27,13 @@ use chrono::Utc;
 use http::StatusCode as HttpStatusCode;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::broadcast;
-use std::convert::Infallible;
 use tower_http::services::ServeDir;
-use tracing::{info, error};
-use std::collections::HashMap;
+use tracing::{error, info};
 
 /// HTTP Server state
 pub struct HttpState {
@@ -142,9 +149,9 @@ pub struct SessionImportResponse {
 async fn health(State(state): State<Arc<HttpState>>) -> Json<HealthResponse> {
     let sessions = state.session_manager.list().len();
     let uptime = state.start_time.elapsed().as_secs();
-    
+
     let memory = get_memory_info();
-    
+
     Json(HealthResponse {
         status: "ok".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -159,7 +166,7 @@ async fn status(State(state): State<Arc<HttpState>>) -> Json<StatusResponse> {
     let config = state.config.read();
     let sessions = state.session_manager.list().len();
     let uptime = state.start_time.elapsed().as_secs();
-    
+
     Json(StatusResponse {
         version: env!("CARGO_PKG_VERSION").to_string(),
         model: config.agent.model.clone(),
@@ -178,7 +185,10 @@ async fn status(State(state): State<Arc<HttpState>>) -> Json<StatusResponse> {
 /// Active connections handler
 async fn connections(State(state): State<Arc<HttpState>>) -> Json<ConnectionsResponse> {
     Json(ConnectionsResponse {
-        active_connections: state.server_state.active_connections.load(std::sync::atomic::Ordering::SeqCst),
+        active_connections: state
+            .server_state
+            .active_connections
+            .load(std::sync::atomic::Ordering::SeqCst),
         shutdown_timeout_secs: state.server_state.shutdown_timeout_secs,
     })
 }
@@ -211,7 +221,7 @@ async fn session_export(
 async fn session_import(
     State(state): State<Arc<HttpState>>,
     Json(request): Json<SessionImportRequest>,
- ) -> (HttpStatusCode, Json<SessionImportResponse>) {
+) -> (HttpStatusCode, Json<SessionImportResponse>) {
     // Validate that the session_id matches
     if request.data.session_id != request.session_id {
         return (
@@ -227,7 +237,10 @@ async fn session_import(
 
     // Validate messages have valid roles
     for msg in &request.data.messages {
-        if !matches!(msg.role, Role::User | Role::Assistant | Role::System | Role::Tool) {
+        if !matches!(
+            msg.role,
+            Role::User | Role::Assistant | Role::System | Role::Tool
+        ) {
             return (
                 HttpStatusCode::BAD_REQUEST,
                 Json(SessionImportResponse {
@@ -242,14 +255,19 @@ async fn session_import(
 
     // Import the session
     let message_count = request.data.messages.len();
-    state.history_manager.import_session(&request.session_id, request.data);
+    state
+        .history_manager
+        .import_session(&request.session_id, request.data);
 
-    (HttpStatusCode::OK, Json(SessionImportResponse {
-        success: true,
-        session_id: request.session_id,
-        message_count,
-        error: None,
-    }))
+    (
+        HttpStatusCode::OK,
+        Json(SessionImportResponse {
+            success: true,
+            session_id: request.session_id,
+            message_count,
+            error: None,
+        }),
+    )
 }
 
 /// Session delete response
@@ -279,7 +297,7 @@ async fn session_delete(
 
     // Remove from session manager
     let removed = state.session_manager.remove(&session_id);
-    
+
     if removed.is_none() {
         return (
             HttpStatusCode::NOT_FOUND,
@@ -328,8 +346,10 @@ async fn session_rename(
     Json(request): Json<SessionRenameRequest>,
 ) -> (HttpStatusCode, Json<SessionRenameResponse>) {
     // Update session label
-    let success = state.session_manager.rename(&session_id, request.label.clone());
-    
+    let success = state
+        .session_manager
+        .rename(&session_id, request.label.clone());
+
     if !success {
         return (
             HttpStatusCode::NOT_FOUND,
@@ -342,7 +362,10 @@ async fn session_rename(
         );
     }
 
-    info!("HTTP: Renamed session {} to {:?}", session_id, request.label);
+    info!(
+        "HTTP: Renamed session {} to {:?}",
+        session_id, request.label
+    );
 
     (
         HttpStatusCode::OK,
@@ -373,6 +396,7 @@ async fn config_get(State(state): State<Arc<HttpState>>) -> Json<serde_json::Val
         },
         "tools": config.tools,
         "models": config.models,
+        "channels": config.channels,
     });
     Json(sanitized)
 }
@@ -381,11 +405,57 @@ async fn config_get(State(state): State<Arc<HttpState>>) -> Json<serde_json::Val
 async fn config_patch(
     State(state): State<Arc<HttpState>>,
     Json(new_config): Json<Config>,
- ) -> (HttpStatusCode, Json<Config>) {
-    let mut config = state.config.write();
-    *config = new_config.clone();
+) -> (HttpStatusCode, Json<Config>) {
+    // Preserve existing secrets when PATCH omits them. config_get deliberately
+    // never returns apiKey, so the UI cannot echo it back; a blank/absent key
+    // must mean "keep the old one", not "clear it".
+    let mut merged = new_config.clone();
+    {
+        let old = state.config.read().clone();
+        if merged.agent.api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
+            merged.agent.api_key = old.agent.api_key.clone();
+        }
+        for m in merged.models.iter_mut() {
+            if m.api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
+                if let Some(old_m) = old.models.iter().find(|o| o.name == m.name) {
+                    m.api_key = old_m.api_key.clone();
+                }
+            }
+        }
+    }
+    {
+        let mut config = state.config.write();
+        *config = merged.clone();
+    }
+
+    // Persist the updated config to disk so IM/channel edits survive a restart.
+    // Write atomically (temp file + rename) to avoid corrupting config.json.
+    if let Some(path) = default_config_path() {
+        match crate::config::schema::serialize_config(&merged, "json") {
+            Ok(text) => {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let tmp = path.with_extension("json.tmp");
+                match std::fs::write(&tmp, text) {
+                    Ok(_) => {
+                        if let Err(e) = std::fs::rename(&tmp, &path) {
+                            error!("Failed to rename config temp file: {}", e);
+                        } else {
+                            info!("Configuration persisted to {:?}", path);
+                        }
+                    }
+                    Err(e) => error!("Failed to write config file: {}", e),
+                }
+            }
+            Err(e) => error!("Failed to serialize config: {}", e),
+        }
+    } else {
+        error!("Could not determine config path; config updated in memory only");
+    }
+
     info!("Configuration updated");
-    (HttpStatusCode::OK, Json(config.clone()))
+    (HttpStatusCode::OK, Json(merged))
 }
 
 /// Config reload response
@@ -396,7 +466,9 @@ pub struct ConfigReloadResponse {
 }
 
 /// Config reload handler - reloads config from disk
-async fn config_reload(State(state): State<Arc<HttpState>> ) -> (HttpStatusCode, Json<ConfigReloadResponse>) {
+async fn config_reload(
+    State(state): State<Arc<HttpState>>,
+) -> (HttpStatusCode, Json<ConfigReloadResponse>) {
     // Try to find config file
     let config_path = match default_config_path() {
         Some(path) => path,
@@ -448,11 +520,75 @@ async fn config_reload(State(state): State<Arc<HttpState>> ) -> (HttpStatusCode,
     }
 }
 
+/// List supported LLM provider families (from the compatibility registry).
+/// Used by the WebUI Provider config page to populate the "select LLM" dropdown.
+async fn providers_list() -> Json<serde_json::Value> {
+    use crate::agent::provider::{AuthStyle, COMPAT_FAMILIES};
+    let items: Vec<serde_json::Value> = COMPAT_FAMILIES
+        .iter()
+        .map(|s| {
+            let auth = match s.auth {
+                AuthStyle::Bearer => "bearer",
+                AuthStyle::XApiKey => "x-api-key",
+                AuthStyle::None => "none",
+            };
+            serde_json::json!({
+                "family": s.family,
+                "display": s.display,
+                "default_url": s.default_url,
+                "auth": auth,
+            })
+        })
+        .collect();
+    Json(serde_json::json!({ "providers": items }))
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelsFetchRequest {
+    family: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    model_id: Option<String>,
+}
+
+/// Fetch the available model list from an upstream provider.
+/// Delegates to the LlmProvider trait's list_models() (GET {base_url}/models).
+async fn models_fetch(
+    Json(req): Json<ModelsFetchRequest>,
+) -> (HttpStatusCode, Json<serde_json::Value>) {
+    use crate::agent::provider::build_provider;
+
+    let family = req.family.as_deref().filter(|s| !s.trim().is_empty());
+    let model_id = req
+        .model_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("");
+    let base = req.base_url.as_deref().filter(|s| !s.trim().is_empty());
+
+    let provider = build_provider(family, model_id, req.api_key.clone(), base);
+    match provider.list_models().await {
+        Ok(models) => (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({ "success": true, "models": models })),
+        ),
+        Err(e) => (
+            HttpStatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "success": false, "error": e.to_string() })),
+        ),
+    }
+}
+
 /// Shutdown handler
-async fn shutdown(State(state): State<Arc<HttpState>> ) -> (HttpStatusCode, Json<serde_json::Value>) {
+async fn shutdown(
+    State(state): State<Arc<HttpState>>,
+) -> (HttpStatusCode, Json<serde_json::Value>) {
     info!("Shutdown requested via HTTP");
     let _ = state.shutdown_tx.send(());
-    (HttpStatusCode::OK, Json(serde_json::json!({ "shuttingDown": true })))
+    (
+        HttpStatusCode::OK,
+        Json(serde_json::json!({ "shuttingDown": true })),
+    )
 }
 
 /// Sessions list handler
@@ -464,32 +600,34 @@ async fn sessions_list(State(state): State<Arc<HttpState>>) -> Json<serde_json::
         .map(|s| {
             let session = s.read();
             let history = state.history_manager.get(&session.id);
-            let msg_count = history.as_ref().map(|h| h.read().messages.len()).unwrap_or(0);
-            
-            // Get last message preview
-            let last_message_preview = history
+            let msg_count = history
                 .as_ref()
-                .and_then(|h| {
-                    let msgs = h.read();
-                    msgs.messages.iter()
-                        .rev()
-                        .find(|m| m.role == crate::types::Role::User)
-                        .map(|m| {
-                            let content = m.content.chars().take(50).collect::<String>();
-                            if m.content.len() > 50 {
-                                format!("{}...", content)
-                            } else {
-                                content
-                            }
-                        })
-                });
-            
+                .map(|h| h.read().messages.len())
+                .unwrap_or(0);
+
+            // Get last message preview
+            let last_message_preview = history.as_ref().and_then(|h| {
+                let msgs = h.read();
+                msgs.messages
+                    .iter()
+                    .rev()
+                    .find(|m| m.role == crate::types::Role::User)
+                    .map(|m| {
+                        let content = m.content.chars().take(50).collect::<String>();
+                        if m.content.len() > 50 {
+                            format!("{}...", content)
+                        } else {
+                            content
+                        }
+                    })
+            });
+
             // Calculate duration since creation (in seconds)
             let duration_secs = (now - session.created_at).num_seconds();
-            
+
             // Check if session is active (last active within 5 minutes)
             let is_active = (now - session.last_active).num_seconds() < 300;
-            
+
             serde_json::json!({
                 "id": session.id,
                 "label": session.label,
@@ -544,7 +682,7 @@ async fn metrics_handler(State(state): State<Arc<HttpState>>) -> Json<MetricsRes
 
     let system = state.metrics.get_system_metrics();
     let endpoints = state.metrics.get_endpoint_metrics();
-    
+
     let endpoint_responses: HashMap<String, EndpointMetricsResponse> = endpoints
         .into_iter()
         .map(|(k, v)| {
@@ -553,11 +691,14 @@ async fn metrics_handler(State(state): State<Arc<HttpState>>) -> Json<MetricsRes
             } else {
                 0.0
             };
-            (k, EndpointMetricsResponse {
-                requests: v.requests,
-                avg_response_time_ms: avg_response,
-                errors: v.errors,
-            })
+            (
+                k,
+                EndpointMetricsResponse {
+                    requests: v.requests,
+                    avg_response_time_ms: avg_response,
+                    errors: v.errors,
+                },
+            )
         })
         .collect();
 
@@ -581,7 +722,7 @@ async fn rate_limit_check(
     axum::extract::Path(client_id): axum::extract::Path<String>,
 ) -> Json<RateLimitCheckResponse> {
     let result = state.rate_limiter.check(&client_id);
-    
+
     Json(RateLimitCheckResponse {
         allowed: result.allowed,
         remaining: result.remaining,
@@ -594,7 +735,7 @@ fn get_memory_info() -> Option<MemoryInfo> {
     #[cfg(unix)]
     {
         use std::fs;
-        
+
         // Try to read from /proc/self/status on Linux
         if let Ok(content) = fs::read_to_string("/proc/self/status") {
             for line in content.lines() {
@@ -602,13 +743,15 @@ fn get_memory_info() -> Option<MemoryInfo> {
                     let parts: Vec<&str> = line.split_whitespace().collect();
                     if parts.len() >= 2 {
                         if let Ok(rss) = parts[1].parse::<u64>() {
-                            return Some(MemoryInfo { resident_set_kb: rss });
+                            return Some(MemoryInfo {
+                                resident_set_kb: rss,
+                            });
                         }
                     }
                 }
             }
         }
-        
+
         // On macOS, use ps command to get RSS in KB
         #[cfg(target_os = "macos")]
         {
@@ -618,12 +761,14 @@ fn get_memory_info() -> Option<MemoryInfo> {
             {
                 let rss = String::from_utf8_lossy(&output.stdout);
                 if let Ok(rss_kb) = rss.trim().parse::<u64>() {
-                    return Some(MemoryInfo { resident_set_kb: rss_kb });
+                    return Some(MemoryInfo {
+                        resident_set_kb: rss_kb,
+                    });
                 }
             }
         }
     }
-    
+
     None
 }
 
@@ -647,7 +792,7 @@ async fn sse_events(
 ) -> Sse<impl futures_util::Stream<Item = Result<SseEvent, Infallible>>> {
     let mut receiver = state.event_emitter.subscribe();
     let session_filter = params.session_id;
-    
+
     // Create a stream that:
     // 1. Sends an initial "connected" event
     // 2. Forwards all events from the event emitter
@@ -661,11 +806,11 @@ async fn sse_events(
                 "filter": session_filter,
             }).to_string());
         yield Ok(connected);
-        
+
         let heartbeat_interval = Duration::from_secs(15);
         let mut heartbeat_timer = tokio::time::interval(heartbeat_interval);
         heartbeat_timer.tick().await; // Skip first immediate tick
-        
+
         loop {
             tokio::select! {
                 // Event received from emitter
@@ -733,7 +878,7 @@ async fn sse_events(
                                 // No filter - emit all events
                                 true
                             };
-                            
+
                             if should_emit {
                                 let event_name = match &event {
                                     Event::TurnStarted { .. } => "turn.started",
@@ -790,7 +935,7 @@ async fn sse_events(
                                     // Proactive alert events
                                     Event::ProactiveAlert { .. } => "agent.alert",
                                 };
-                                
+
                                 let event = SseEvent::default()
                                     .event(event_name)
                                     .data(serde_json::to_string(&event).unwrap_or_default());
@@ -818,15 +963,14 @@ async fn sse_events(
             }
         }
     };
-    
-    Sse::new(stream)
-        .keep_alive(axum::response::sse::KeepAlive::default())
+
+    Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
 }
 
 /// Create the router with static files and API routes
 pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
     let metrics_collector = state.metrics.clone();
-    
+
     Router::new()
         .nest_service("/admin", ServeDir::new(static_dir))
         .route("/", get(root_redirect))
@@ -839,6 +983,8 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         .route("/api/config", get(config_get))
         .route("/api/config", axum::routing::patch(config_patch))
         .route("/api/config/reload", axum::routing::post(config_reload))
+        .route("/api/providers", get(providers_list))
+        .route("/api/models/fetch", axum::routing::post(models_fetch))
         .route("/api/shutdown", axum::routing::post(shutdown))
         .route("/api/sessions", get(sessions_list))
         .route("/api/sessions", post(session_create))
@@ -856,57 +1002,129 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         .route("/api/skills/{name}", axum::routing::delete(skills_delete))
         // Session skills API
         .route("/api/sessions/{session_id}/skills", get(session_skills_get))
-        .route("/api/sessions/{session_id}/skills", axum::routing::post(session_skills_set))
-        .route("/api/sessions/{session_id}/skills/{skill_name}", axum::routing::put(session_skills_enable))
-        .route("/api/sessions/{session_id}/skills/{skill_name}", axum::routing::delete(session_skills_disable))
+        .route(
+            "/api/sessions/{session_id}/skills",
+            axum::routing::post(session_skills_set),
+        )
+        .route(
+            "/api/sessions/{session_id}/skills/{skill_name}",
+            axum::routing::put(session_skills_enable),
+        )
+        .route(
+            "/api/sessions/{session_id}/skills/{skill_name}",
+            axum::routing::delete(session_skills_disable),
+        )
         // Skill recommendations API
-        .route("/api/sessions/{session_id}/skill-recommendations", get(skill_recommendations_get))
+        .route(
+            "/api/sessions/{session_id}/skill-recommendations",
+            get(skill_recommendations_get),
+        )
         // Skill tracker API
         .route("/api/skills/tracker/report", get(skill_tracker_report))
         .route("/api/skills/tracker/summary", get(skill_tracker_summary))
         .route("/api/skills/tracker/{skill_name}", get(skill_tracker_stats))
         // Skill synergy API
         .route("/api/skills/synergy", get(skill_synergy_analysis))
-        .route("/api/skills/synergy/pair/{skill_a}/{skill_b}", get(skill_synergy_pair))
-        .route("/api/skills/synergy/skill/{skill_name}", get(skill_synergy_for_skill))
+        .route(
+            "/api/skills/synergy/pair/{skill_a}/{skill_b}",
+            get(skill_synergy_pair),
+        )
+        .route(
+            "/api/skills/synergy/skill/{skill_name}",
+            get(skill_synergy_for_skill),
+        )
         // Scheduled task management API
         .route("/api/scheduled", get(scheduled_list))
         .route("/api/scheduled", post(scheduled_create))
         .route("/api/scheduled/{schedule_id}", get(scheduled_get))
-        .route("/api/scheduled/{schedule_id}/pause", axum::routing::post(scheduled_pause))
-        .route("/api/scheduled/{schedule_id}/resume", axum::routing::post(scheduled_resume))
-        .route("/api/scheduled/{schedule_id}", axum::routing::delete(scheduled_delete))
-        .route("/api/scheduled/{schedule_id}/enable", axum::routing::post(scheduled_enable))
-        .route("/api/scheduled/{schedule_id}/disable", axum::routing::post(scheduled_disable))
-        .route("/api/scheduled/{schedule_id}/fire", axum::routing::post(scheduled_fire_now))
+        .route(
+            "/api/scheduled/{schedule_id}/pause",
+            axum::routing::post(scheduled_pause),
+        )
+        .route(
+            "/api/scheduled/{schedule_id}/resume",
+            axum::routing::post(scheduled_resume),
+        )
+        .route(
+            "/api/scheduled/{schedule_id}",
+            axum::routing::delete(scheduled_delete),
+        )
+        .route(
+            "/api/scheduled/{schedule_id}/enable",
+            axum::routing::post(scheduled_enable),
+        )
+        .route(
+            "/api/scheduled/{schedule_id}/disable",
+            axum::routing::post(scheduled_disable),
+        )
+        .route(
+            "/api/scheduled/{schedule_id}/fire",
+            axum::routing::post(scheduled_fire_now),
+        )
         // User preferences API
         .route("/api/preferences", get(preferences_get))
         .route("/api/preferences", axum::routing::patch(preferences_update))
         // Session notes API
         .route("/api/sessions/{session_id}/notes", get(session_notes_list))
         .route("/api/sessions/{session_id}/notes", post(session_notes_add))
-        .route("/api/sessions/{session_id}/notes/{note_id}", axum::routing::put(session_notes_update))
-        .route("/api/sessions/{session_id}/notes/{note_id}", axum::routing::delete(session_notes_delete))
+        .route(
+            "/api/sessions/{session_id}/notes/{note_id}",
+            axum::routing::put(session_notes_update),
+        )
+        .route(
+            "/api/sessions/{session_id}/notes/{note_id}",
+            axum::routing::delete(session_notes_delete),
+        )
         // Session instructions API
-        .route("/api/sessions/{session_id}/instructions", get(session_instructions_get))
-        .route("/api/sessions/{session_id}/instructions", axum::routing::put(session_instructions_set))
+        .route(
+            "/api/sessions/{session_id}/instructions",
+            get(session_instructions_get),
+        )
+        .route(
+            "/api/sessions/{session_id}/instructions",
+            axum::routing::put(session_instructions_set),
+        )
         // Session profile API - metadata management
-        .route("/api/sessions/{session_id}/profile", get(session_profile_get))
-        .route("/api/sessions/{session_id}/profile", axum::routing::put(session_profile_update))
-        .route("/api/sessions/{session_id}/profile", axum::routing::delete(session_profile_delete))
+        .route(
+            "/api/sessions/{session_id}/profile",
+            get(session_profile_get),
+        )
+        .route(
+            "/api/sessions/{session_id}/profile",
+            axum::routing::put(session_profile_update),
+        )
+        .route(
+            "/api/sessions/{session_id}/profile",
+            axum::routing::delete(session_profile_delete),
+        )
         .route("/api/sessions/profiles", get(session_profiles_list))
         // Session suggestions API
-        .route("/api/sessions/{session_id}/suggestions", get(suggestions_list))
-        .route("/api/sessions/{session_id}/suggestions/{suggestion_id}/accept", axum::routing::post(suggestions_accept))
-        .route("/api/sessions/{session_id}/suggestions/{suggestion_id}/dismiss", axum::routing::post(suggestions_dismiss))
+        .route(
+            "/api/sessions/{session_id}/suggestions",
+            get(suggestions_list),
+        )
+        .route(
+            "/api/sessions/{session_id}/suggestions/{suggestion_id}/accept",
+            axum::routing::post(suggestions_accept),
+        )
+        .route(
+            "/api/sessions/{session_id}/suggestions/{suggestion_id}/dismiss",
+            axum::routing::post(suggestions_dismiss),
+        )
         // Memory API - long-term fact storage and retrieval
         .route("/api/memory", get(memory_list))
         .route("/api/memory/search", get(memory_search))
         .route("/api/memory", post(memory_add))
         .route("/api/memory/stats", get(memory_stats))
-        .route("/api/memory/{fact_id}", axum::routing::delete(memory_delete))
+        .route(
+            "/api/memory/{fact_id}",
+            axum::routing::delete(memory_delete),
+        )
         .route("/api/memory/category/{category}", get(memory_by_category))
-        .route("/api/memory/category/{category}", axum::routing::delete(memory_clear_category))
+        .route(
+            "/api/memory/category/{category}",
+            axum::routing::delete(memory_clear_category),
+        )
         .route("/api/memory/session/{session_id}", get(memory_for_session))
         // Turn history API - agent turn tracking and analysis
         .route("/api/sessions/{session_id}/turns", get(turns_list))
@@ -918,89 +1136,155 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         // Turn feedback API - user feedback on agent responses
         .route("/api/feedback", post(feedback_submit))
         .route("/api/feedback/{turn_id}", get(feedback_get))
-        .route("/api/sessions/{session_id}/feedback", get(feedback_session_list))
-        .route("/api/sessions/{session_id}/feedback/summary", get(feedback_session_summary))
+        .route(
+            "/api/sessions/{session_id}/feedback",
+            get(feedback_session_list),
+        )
+        .route(
+            "/api/sessions/{session_id}/feedback/summary",
+            get(feedback_session_summary),
+        )
         .route("/api/feedback/stats", get(feedback_global_stats))
         .route("/api/feedback/trends", get(feedback_trend_analysis))
         // Proactive alerts API - agent proactive notifications
         .route("/api/alerts", get(alerts_list))
         .route("/api/alerts/stats", get(alerts_stats))
-        .route("/api/alerts/{alert_id}/acknowledge", axum::routing::post(alerts_acknowledge))
-        .route("/api/alerts/{alert_id}", axum::routing::delete(alerts_delete))
+        .route(
+            "/api/alerts/{alert_id}/acknowledge",
+            axum::routing::post(alerts_acknowledge),
+        )
+        .route(
+            "/api/alerts/{alert_id}",
+            axum::routing::delete(alerts_delete),
+        )
         .route("/api/alerts", axum::routing::delete(alerts_clear))
         .route("/api/alerts/rules", get(alerts_rules_get))
-        .route("/api/alerts/rules/{category}/{rule_name}", axum::routing::patch(alerts_rules_update))
+        .route(
+            "/api/alerts/rules/{category}/{rule_name}",
+            axum::routing::patch(alerts_rules_update),
+        )
         // Session accomplishments API - track what was accomplished
-        .route("/api/sessions/{session_id}/accomplishments", get(session_accomplishments_list))
-        .route("/api/sessions/{session_id}/accomplishments", axum::routing::delete(session_accomplishments_clear))
-        .route("/api/sessions/{session_id}/accomplishments/summary", get(session_accomplishments_summary))
-        .route("/api/accomplishments/sessions", get(session_accomplishments_sessions_list))
+        .route(
+            "/api/sessions/{session_id}/accomplishments",
+            get(session_accomplishments_list),
+        )
+        .route(
+            "/api/sessions/{session_id}/accomplishments",
+            axum::routing::delete(session_accomplishments_clear),
+        )
+        .route(
+            "/api/sessions/{session_id}/accomplishments/summary",
+            get(session_accomplishments_summary),
+        )
+        .route(
+            "/api/accomplishments/sessions",
+            get(session_accomplishments_sessions_list),
+        )
         // Tool performance statistics
         .route("/api/tools/stats", get(tool_stats))
         // Tool pattern learning API - learn from turn history
         .route("/api/pattern/analysis", get(pattern_analysis))
         .route("/api/pattern/learn", post(pattern_learn))
         .route("/api/pattern/tool/{tool_name}", get(pattern_tool_stats))
-        .route("/api/pattern/suggestions/{current_tools}", get(pattern_suggestions))
+        .route(
+            "/api/pattern/suggestions/{current_tools}",
+            get(pattern_suggestions),
+        )
         .route("/api/pattern/tips", get(pattern_tips))
-        .route("/api/pattern/tool/{tool_name}/patterns", get(pattern_by_tool))
+        .route(
+            "/api/pattern/tool/{tool_name}/patterns",
+            get(pattern_by_tool),
+        )
         // Self-evaluation API - agent performance self-assessment
         .route("/api/evaluations/recent", get(evaluations_recent))
         .route("/api/evaluations/stats", get(evaluations_stats))
-        .route("/api/evaluations/session/{session_id}", get(evaluations_for_session))
+        .route(
+            "/api/evaluations/session/{session_id}",
+            get(evaluations_for_session),
+        )
         .route("/api/evaluations/turn/{turn_id}", get(evaluation_for_turn))
         // Session quality API - session-level quality analysis
-        .route("/api/sessions/{session_id}/quality", get(session_quality_get))
-        .route("/api/sessions/{session_id}/quality", axum::routing::delete(session_quality_invalidate))
+        .route(
+            "/api/sessions/{session_id}/quality",
+            get(session_quality_get),
+        )
+        .route(
+            "/api/sessions/{session_id}/quality",
+            axum::routing::delete(session_quality_invalidate),
+        )
         .route("/api/sessions/quality/list", get(session_quality_list))
         // Performance insights API - actionable agent improvement recommendations
         .route("/api/performance/insights", get(performance_insights))
         // Conversation summary API - transient conversation state tracking
-        .route("/api/sessions/{session_id}/conversation-summary", get(conversation_summary_get))
+        .route(
+            "/api/sessions/{session_id}/conversation-summary",
+            get(conversation_summary_get),
+        )
         // Summarizer config and history API
         .route("/api/summarizer/config", get(summarizer_config_get))
-        .route("/api/summarizer/config", axum::routing::patch(summarizer_config_update))
+        .route(
+            "/api/summarizer/config",
+            axum::routing::patch(summarizer_config_update),
+        )
         .route("/api/summarizer/history", get(summarizer_history_list))
         .route("/api/summarizer/stats", get(summarizer_stats))
-        .route("/api/summarizer/session/{session_id}", get(summarizer_history_session))
+        .route(
+            "/api/summarizer/session/{session_id}",
+            get(summarizer_history_session),
+        )
         // Context health API
         .route("/api/context/health", get(context_health_get))
-        .route("/api/context/health/reset", axum::routing::post(context_health_reset))
+        .route(
+            "/api/context/health/reset",
+            axum::routing::post(context_health_reset),
+        )
         // Context advisor API
-        .route("/api/context/advisor/{session_id}", get(context_advisor_get))
-        .route("/api/context/advisor/{session_id}/reset", axum::routing::post(context_advisor_reset))
-        
+        .route(
+            "/api/context/advisor/{session_id}",
+            get(context_advisor_get),
+        )
+        .route(
+            "/api/context/advisor/{session_id}/reset",
+            axum::routing::post(context_advisor_reset),
+        )
         // Execution safety API
         .route("/api/safety/stats", get(safety_stats))
-        .route("/api/safety/session/{session_id}", get(safety_session_state))
+        .route(
+            "/api/safety/session/{session_id}",
+            get(safety_session_state),
+        )
         .route("/api/safety/config", get(safety_config_get))
-        .route("/api/safety/config", axum::routing::patch(safety_config_update))
-        
+        .route(
+            "/api/safety/config",
+            axum::routing::patch(safety_config_update),
+        )
         // SSE event stream for real-time feedback
         .route("/api/events", get(sse_events))
         .fallback_service(ServeDir::new(static_dir))
-        .layer(axum::middleware::from_fn(move |req: http::Request<axum::body::Body>, next: axum::middleware::Next| {
-            let metrics = metrics_collector.clone();
-            Box::pin(async move {
-                let start = std::time::Instant::now();
-                let method = req.method().to_string();
-                let path = req.uri().path().to_string();
+        .layer(axum::middleware::from_fn(
+            move |req: http::Request<axum::body::Body>, next: axum::middleware::Next| {
+                let metrics = metrics_collector.clone();
+                Box::pin(async move {
+                    let start = std::time::Instant::now();
+                    let method = req.method().to_string();
+                    let path = req.uri().path().to_string();
 
-                // Call the next middleware/handler
-                let response = next.run(req).await;
+                    // Call the next middleware/handler
+                    let response = next.run(req).await;
 
-                // Record metrics
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                let endpoint = format!("{} {}", method, path);
-                
-                // Check if response is an error (5xx)
-                let is_error = response.status().is_server_error();
-                
-                metrics.record_request(&endpoint, elapsed_ms, is_error);
+                    // Record metrics
+                    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+                    let endpoint = format!("{} {}", method, path);
 
-                response
-            })
-        }))
+                    // Check if response is an error (5xx)
+                    let is_error = response.status().is_server_error();
+
+                    metrics.record_request(&endpoint, elapsed_ms, is_error);
+
+                    response
+                })
+            },
+        ))
         .with_state(state)
 }
 
@@ -1016,7 +1300,9 @@ async fn session_messages(
 ) -> Json<serde_json::Value> {
     let messages = if let Some(history) = state.history_manager.get(&session_id) {
         let history = history.read();
-        history.messages.iter()
+        history
+            .messages
+            .iter()
             .map(|m| {
                 serde_json::json!({
                     "role": format!("{:?}", m.role).to_lowercase(),
@@ -1155,7 +1441,9 @@ async fn skills_list(State(state): State<Arc<HttpState>>) -> Json<SkillsListResp
         })
         .collect();
 
-    Json(SkillsListResponse { skills: skill_infos })
+    Json(SkillsListResponse {
+        skills: skill_infos,
+    })
 }
 
 /// Get a specific skill by name
@@ -1173,11 +1461,17 @@ async fn skills_get(
             tags: skill.tags,
             templates: skill.templates,
         };
-        (HttpStatusCode::OK, Json(serde_json::to_value(info).unwrap()))
+        (
+            HttpStatusCode::OK,
+            Json(serde_json::to_value(info).unwrap()),
+        )
     } else {
-        (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "Skill not found"
-        })))
+        (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "Skill not found"
+            })),
+        )
     }
 }
 
@@ -1247,13 +1541,19 @@ async fn skills_delete(
     if state.skill_registry.unregister(&name).is_some() {
         // Also remove from all sessions
         state.skill_manager.remove_skill_from_all(&name);
-        (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true
-        })))
+        (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true
+            })),
+        )
     } else {
-        (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "Skill not found"
-        })))
+        (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "Skill not found"
+            })),
+        )
     }
 }
 
@@ -1271,7 +1571,9 @@ async fn session_skills_get(
     axum::extract::Path(session_id): axum::extract::Path<String>,
 ) -> Json<SessionSkillsResponse> {
     let active = state.skill_manager.get_active_skills(&session_id);
-    let available: Vec<String> = state.skill_registry.list()
+    let available: Vec<String> = state
+        .skill_registry
+        .list()
         .into_iter()
         .map(|s| s.name)
         .collect();
@@ -1289,15 +1591,21 @@ async fn session_skills_enable(
     axum::extract::Path((session_id, skill_name)): axum::extract::Path<(String, String)>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     if state.skill_manager.enable_skill(&session_id, &skill_name) {
-        (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true,
-            "skill": skill_name,
-            "session": session_id
-        })))
+        (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "skill": skill_name,
+                "session": session_id
+            })),
+        )
     } else {
-        (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "Skill not found"
-        })))
+        (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "Skill not found"
+            })),
+        )
     }
 }
 
@@ -1307,11 +1615,14 @@ async fn session_skills_disable(
     axum::extract::Path((session_id, skill_name)): axum::extract::Path<(String, String)>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     state.skill_manager.disable_skill(&session_id, &skill_name);
-    (HttpStatusCode::OK, Json(serde_json::json!({
-        "success": true,
-        "skill": skill_name,
-        "session": session_id
-    })))
+    (
+        HttpStatusCode::OK,
+        Json(serde_json::json!({
+            "success": true,
+            "skill": skill_name,
+            "session": session_id
+        })),
+    )
 }
 
 /// Set all active skills for a session
@@ -1320,7 +1631,9 @@ async fn session_skills_set(
     axum::extract::Path(session_id): axum::extract::Path<String>,
     Json(skills): Json<Vec<String>>,
 ) -> Json<serde_json::Value> {
-    state.skill_manager.set_active_skills(&session_id, skills.clone());
+    state
+        .skill_manager
+        .set_active_skills(&session_id, skills.clone());
     Json(serde_json::json!({
         "success": true,
         "session": session_id,
@@ -1334,12 +1647,14 @@ async fn skill_recommendations_get(
     axum::extract::Path(session_id): axum::extract::Path<String>,
 ) -> Json<serde_json::Value> {
     use crate::agent::SkillRecommender;
-    
+
     // Get conversation history for the session
-    let history_tuples: Vec<(String, String)> = state.history_manager
+    let history_tuples: Vec<(String, String)> = state
+        .history_manager
         .get(&session_id)
         .map(|h| {
-            h.read().get_messages()
+            h.read()
+                .get_messages()
                 .iter()
                 .map(|m| {
                     let role = match m.role {
@@ -1353,15 +1668,15 @@ async fn skill_recommendations_get(
                 .collect()
         })
         .unwrap_or_default();
-    
+
     // Get currently enabled skills for context
     let enabled_skills = state.skill_manager.get_active_skills(&session_id);
-    
+
     // Create recommender and generate recommendations
     let registry = state.skill_manager.skill_registry();
     let recommender = SkillRecommender::new(registry);
     let recommendations = recommender.recommend_skills(&history_tuples, &enabled_skills);
-    
+
     Json(serde_json::json!({
         "session_id": session_id,
         "recommendations": recommendations,
@@ -1372,9 +1687,7 @@ async fn skill_recommendations_get(
 // Skill tracker handlers
 
 /// Get skill effectiveness report
-async fn skill_tracker_report(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn skill_tracker_report(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let report = state.skill_tracker.generate_effectiveness_report();
     Json(serde_json::json!({
         "skill_stats": report.skill_stats,
@@ -1388,9 +1701,7 @@ async fn skill_tracker_report(
 }
 
 /// Get skill tracker summary
-async fn skill_tracker_summary(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn skill_tracker_summary(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let summary = state.skill_tracker.get_summary();
     Json(serde_json::json!({
         "total_skills_tracked": summary.total_skills_tracked,
@@ -1420,16 +1731,14 @@ async fn skill_tracker_stats(
         None => Json(serde_json::json!({
             "error": "Skill not found",
             "skill_name": skill_name
-        }))
+        })),
     }
 }
 
 // Skill synergy handlers
 
 /// Get complete skill synergy analysis
-async fn skill_synergy_analysis(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn skill_synergy_analysis(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let analysis = state.skill_synergy.generate_analysis();
     Json(serde_json::json!({
         "pair_scores": analysis.pair_scores.iter().map(|s| {
@@ -1513,7 +1822,7 @@ async fn skill_synergy_pair(
             "error": "Skill pair not found or insufficient data",
             "skill_a": skill_a,
             "skill_b": skill_b
-        }))
+        })),
     }
 }
 
@@ -1536,18 +1845,16 @@ async fn skill_synergy_for_skill(
         None => Json(serde_json::json!({
             "error": "No synergy data found for skill",
             "skill_name": skill_name
-        }))
+        })),
     }
 }
 
 // Scheduled task management handlers
 
-use crate::agent::scheduled_task::{ScheduledTaskSummary, ScheduleType};
+use crate::agent::scheduled_task::{ScheduleType, ScheduledTaskSummary};
 
 /// List all scheduled tasks
-async fn scheduled_list(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn scheduled_list(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let schedules = state.scheduler.list();
     Json(serde_json::json!({
         "schedules": schedules
@@ -1561,36 +1868,74 @@ async fn scheduled_create(
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     let name = match params.get("name").and_then(|v| v.as_str()) {
         Some(n) => n.to_string(),
-        None => return (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "name is required"}))),
+        None => {
+            return (
+                HttpStatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "name is required"})),
+            )
+        }
     };
     let schedule_type = match params.get("schedule_type").and_then(|v| v.as_str()) {
         Some("cron") => ScheduleType::Cron,
         Some("interval") => ScheduleType::Interval,
-        _ => return (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "schedule_type must be 'cron' or 'interval'"}))),
+        _ => {
+            return (
+                HttpStatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "schedule_type must be 'cron' or 'interval'"})),
+            )
+        }
     };
     let task_description = match params.get("task_description").and_then(|v| v.as_str()) {
         Some(d) => d.to_string(),
-        None => return (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "task_description is required"}))),
+        None => {
+            return (
+                HttpStatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "task_description is required"})),
+            )
+        }
     };
     let session_id = match params.get("session_id").and_then(|v| v.as_str()) {
         Some(s) => s.to_string(),
-        None => return (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "session_id is required"}))),
+        None => {
+            return (
+                HttpStatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "session_id is required"})),
+            )
+        }
     };
 
     let result = match schedule_type {
         ScheduleType::Cron => {
             let cron_expr = match params.get("cron_expression").and_then(|v| v.as_str()) {
                 Some(e) => e.to_string(),
-                None => return (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "cron_expression is required for cron schedule"}))),
+                None => {
+                    return (
+                        HttpStatusCode::BAD_REQUEST,
+                        Json(
+                            serde_json::json!({"error": "cron_expression is required for cron schedule"}),
+                        ),
+                    )
+                }
             };
-            state.scheduler.add_cron(name, cron_expr, task_description, session_id)
+            state
+                .scheduler
+                .add_cron(name, cron_expr, task_description, session_id)
         }
         ScheduleType::Interval => {
             let interval = match params.get("interval_seconds").and_then(|v| v.as_u64()) {
                 Some(i) => i,
-                None => return (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "interval_seconds is required for interval schedule"}))),
+                None => {
+                    return (
+                        HttpStatusCode::BAD_REQUEST,
+                        Json(
+                            serde_json::json!({"error": "interval_seconds is required for interval schedule"}),
+                        ),
+                    )
+                }
             };
-            Ok(state.scheduler.add_interval(name, interval, task_description, session_id))
+            Ok(state
+                .scheduler
+                .add_interval(name, interval, task_description, session_id))
         }
     };
 
@@ -1598,11 +1943,17 @@ async fn scheduled_create(
         Ok(handle) => {
             let st = handle.read();
             let summary = ScheduledTaskSummary::from(&*st);
-            (HttpStatusCode::CREATED, Json(serde_json::json!({
-                "schedule": summary
-            })))
+            (
+                HttpStatusCode::CREATED,
+                Json(serde_json::json!({
+                    "schedule": summary
+                })),
+            )
         }
-        Err(e) => (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": e}))),
+        Err(e) => (
+            HttpStatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": e})),
+        ),
     }
 }
 
@@ -1615,13 +1966,19 @@ async fn scheduled_get(
         Some(handle) => {
             let st = handle.read();
             let summary = ScheduledTaskSummary::from(&*st);
-            (HttpStatusCode::OK, Json(serde_json::json!({
-                "schedule": summary
-            })))
+            (
+                HttpStatusCode::OK,
+                Json(serde_json::json!({
+                    "schedule": summary
+                })),
+            )
         }
-        None => (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "Schedule not found"
-        }))),
+        None => (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "Schedule not found"
+            })),
+        ),
     }
 }
 
@@ -1631,13 +1988,19 @@ async fn scheduled_pause(
     axum::extract::Path(schedule_id): axum::extract::Path<String>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     match state.scheduler.pause(&schedule_id) {
-        Ok(()) => (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true,
-            "schedule_id": schedule_id
-        }))),
-        Err(e) => (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": e
-        }))),
+        Ok(()) => (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "schedule_id": schedule_id
+            })),
+        ),
+        Err(e) => (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": e
+            })),
+        ),
     }
 }
 
@@ -1647,13 +2010,19 @@ async fn scheduled_resume(
     axum::extract::Path(schedule_id): axum::extract::Path<String>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     match state.scheduler.resume(&schedule_id) {
-        Ok(()) => (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true,
-            "schedule_id": schedule_id
-        }))),
-        Err(e) => (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": e
-        }))),
+        Ok(()) => (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "schedule_id": schedule_id
+            })),
+        ),
+        Err(e) => (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": e
+            })),
+        ),
     }
 }
 
@@ -1663,10 +2032,13 @@ async fn scheduled_delete(
     axum::extract::Path(schedule_id): axum::extract::Path<String>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     let removed = state.scheduler.delete(&schedule_id);
-    (HttpStatusCode::OK, Json(serde_json::json!({
-        "success": removed.is_some(),
-        "schedule_id": schedule_id
-    })))
+    (
+        HttpStatusCode::OK,
+        Json(serde_json::json!({
+            "success": removed.is_some(),
+            "schedule_id": schedule_id
+        })),
+    )
 }
 
 /// Enable a scheduled task
@@ -1675,13 +2047,19 @@ async fn scheduled_enable(
     axum::extract::Path(schedule_id): axum::extract::Path<String>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     match state.scheduler.enable(&schedule_id) {
-        Ok(()) => (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true,
-            "schedule_id": schedule_id
-        }))),
-        Err(e) => (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": e
-        }))),
+        Ok(()) => (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "schedule_id": schedule_id
+            })),
+        ),
+        Err(e) => (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": e
+            })),
+        ),
     }
 }
 
@@ -1691,13 +2069,19 @@ async fn scheduled_disable(
     axum::extract::Path(schedule_id): axum::extract::Path<String>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     match state.scheduler.disable(&schedule_id) {
-        Ok(()) => (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true,
-            "schedule_id": schedule_id
-        }))),
-        Err(e) => (HttpStatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": e
-        }))),
+        Ok(()) => (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "schedule_id": schedule_id
+            })),
+        ),
+        Err(e) => (
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": e
+            })),
+        ),
     }
 }
 
@@ -1707,13 +2091,19 @@ async fn scheduled_fire_now(
     axum::extract::Path(schedule_id): axum::extract::Path<String>,
 ) -> (HttpStatusCode, Json<serde_json::Value>) {
     match state.scheduler.fire_now(&schedule_id).await {
-        Ok(()) => (HttpStatusCode::OK, Json(serde_json::json!({
-            "success": true,
-            "schedule_id": schedule_id
-        }))),
-        Err(e) => (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": e
-        }))),
+        Ok(()) => (
+            HttpStatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "schedule_id": schedule_id
+            })),
+        ),
+        Err(e) => (
+            HttpStatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": e
+            })),
+        ),
     }
 }
 
@@ -1722,9 +2112,7 @@ async fn scheduled_fire_now(
 // ============================================================================
 
 /// Get user preferences
-async fn preferences_get(
-    State(state): State<Arc<HttpState>>,
-) -> Json<UserPreferences> {
+async fn preferences_get(State(state): State<Arc<HttpState>>) -> Json<UserPreferences> {
     Json(state.preferences.get())
 }
 
@@ -1763,7 +2151,12 @@ async fn session_notes_add(
     let content = payload
         .get("content")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "content required"}))))?;
+        .ok_or_else(|| {
+            (
+                HttpStatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "content required"})),
+            )
+        })?;
 
     let note = state.session_notes.add(&session_id, content);
 
@@ -1780,11 +2173,16 @@ async fn session_notes_update(
     Json(payload): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, (HttpStatusCode, Json<serde_json::Value>)> {
     let update = SessionNoteUpdate {
-        content: payload.get("content").and_then(|v| v.as_str()).map(String::from),
+        content: payload
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(String::from),
         pinned: payload.get("pinned").and_then(|v| v.as_bool()),
         tags: payload.get("tags").and_then(|v| {
             v.as_array().map(|arr| {
-                arr.iter().filter_map(|x| x.as_str().map(String::from)).collect()
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
             })
         }),
     };
@@ -1794,7 +2192,10 @@ async fn session_notes_update(
             "note": note,
             "success": true,
         }))),
-        None => Err((HttpStatusCode::NOT_FOUND, Json(serde_json::json!({"error": "Note not found"})))),
+        None => Err((
+            HttpStatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error": "Note not found"})),
+        )),
     }
 }
 
@@ -1833,7 +2234,9 @@ async fn session_instructions_set(
         .get("instructions")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    let success = state.session_manager.set_instructions(&session_id, instructions.clone());
+    let success = state
+        .session_manager
+        .set_instructions(&session_id, instructions.clone());
     Json(serde_json::json!({
         "success": success,
         "sessionId": session_id,
@@ -1926,9 +2329,7 @@ async fn session_profile_update(
 }
 
 /// List all session profiles
-async fn session_profiles_list(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn session_profiles_list(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let summaries = state.session_profiles.list_summaries();
     let tags = state.session_profiles.all_tags();
     Json(serde_json::json!({
@@ -1955,9 +2356,7 @@ async fn session_profile_delete(
 // ============================================================
 
 /// List all memory facts
-async fn memory_list(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn memory_list(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let facts = state.memory_manager.list_all();
     Json(serde_json::json!({
         "facts": facts,
@@ -1972,7 +2371,10 @@ async fn memory_search(
 ) -> Json<serde_json::Value> {
     let query = params.get("q").map(|v| v.as_str()).unwrap_or("");
     let facts = state.memory_manager.search(query);
-    let summaries: Vec<_> = facts.iter().map(crate::agent::memory::MemoryFactSummary::from).collect();
+    let summaries: Vec<_> = facts
+        .iter()
+        .map(crate::agent::memory::MemoryFactSummary::from)
+        .collect();
     Json(serde_json::json!({
         "query": query,
         "facts": summaries,
@@ -1988,34 +2390,39 @@ async fn memory_add(
     let content = payload
         .get("content")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| (HttpStatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "content required"}))))?;
-    
+        .ok_or_else(|| {
+            (
+                HttpStatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "content required"})),
+            )
+        })?;
+
     let category_str = payload
         .get("category")
         .and_then(|v| v.as_str())
         .unwrap_or("general");
     let category = crate::agent::memory::FactCategory::from_str(category_str);
-    
+
     let importance = payload
         .get("importance")
         .and_then(|v| v.as_f64())
         .unwrap_or(0.5) as f32;
-    
+
     let source_session = payload
         .get("session_id")
         .and_then(|v| v.as_str())
         .unwrap_or("http_api")
         .to_string();
-    
+
     let fact = crate::agent::memory::MemoryFact::new(
         content.to_string(),
         category,
         source_session,
         importance,
     );
-    
+
     state.memory_manager.add_fact(fact.clone());
-    
+
     Ok(Json(serde_json::json!({
         "success": true,
         "fact": crate::agent::memory::MemoryFactSummary::from(&fact),
@@ -2041,7 +2448,10 @@ async fn memory_by_category(
 ) -> Json<serde_json::Value> {
     let cat = crate::agent::memory::FactCategory::from_str(&category);
     let facts = state.memory_manager.get_by_category(&cat);
-    let summaries: Vec<_> = facts.iter().map(crate::agent::memory::MemoryFactSummary::from).collect();
+    let summaries: Vec<_> = facts
+        .iter()
+        .map(crate::agent::memory::MemoryFactSummary::from)
+        .collect();
     Json(serde_json::json!({
         "category": category,
         "facts": summaries,
@@ -2069,7 +2479,10 @@ async fn memory_for_session(
     axum::extract::Path(session_id): axum::extract::Path<String>,
 ) -> Json<serde_json::Value> {
     let facts = state.memory_manager.get_for_session(&session_id, 20);
-    let summaries: Vec<_> = facts.iter().map(crate::agent::memory::MemoryFactSummary::from).collect();
+    let summaries: Vec<_> = facts
+        .iter()
+        .map(crate::agent::memory::MemoryFactSummary::from)
+        .collect();
     Json(serde_json::json!({
         "sessionId": session_id,
         "facts": summaries,
@@ -2078,24 +2491,24 @@ async fn memory_for_session(
 }
 
 /// Get memory stats
-async fn memory_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn memory_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     use crate::agent::memory::FactCategory;
-    
+
     let total = state.memory_manager.count();
     let all = state.memory_manager.list_all();
     let decay_stats = state.memory_manager.get_decay_stats();
-    
-    let mut by_category: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut importance_buckets: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+
+    let mut by_category: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut importance_buckets: std::collections::HashMap<String, u32> =
+        std::collections::HashMap::new();
     importance_buckets.insert("high".to_string(), 0); // >= 0.7
     importance_buckets.insert("medium".to_string(), 0); // 0.4-0.7
     importance_buckets.insert("low".to_string(), 0); // < 0.4
-    
+
     for fact in &all {
         *by_category.entry(fact.category.clone()).or_insert(0) += 1;
-        
+
         if fact.importance >= 0.7 {
             *importance_buckets.get_mut("high").unwrap() += 1;
         } else if fact.importance >= 0.4 {
@@ -2104,23 +2517,30 @@ async fn memory_stats(
             *importance_buckets.get_mut("low").unwrap() += 1;
         }
     }
-    
+
     // Per-category importance breakdown
-    let mut category_details: std::collections::HashMap<String, serde_json::Value> = std::collections::HashMap::new();
+    let mut category_details: std::collections::HashMap<String, serde_json::Value> =
+        std::collections::HashMap::new();
     for cat_str in by_category.keys() {
         let cat = FactCategory::from_str(cat_str);
         let facts = state.memory_manager.get_by_category(&cat);
         let high = facts.iter().filter(|f| f.importance >= 0.7).count();
-        let medium = facts.iter().filter(|f| f.importance >= 0.4 && f.importance < 0.7).count();
+        let medium = facts
+            .iter()
+            .filter(|f| f.importance >= 0.4 && f.importance < 0.7)
+            .count();
         let low = facts.iter().filter(|f| f.importance < 0.4).count();
-        category_details.insert(cat_str.clone(), serde_json::json!({
-            "high": high,
-            "medium": medium,
-            "low": low,
-            "total": facts.len(),
-        }));
+        category_details.insert(
+            cat_str.clone(),
+            serde_json::json!({
+                "high": high,
+                "medium": medium,
+                "low": low,
+                "total": facts.len(),
+            }),
+        );
     }
-    
+
     Json(serde_json::json!({
         "totalFacts": total,
         "byCategory": by_category,
@@ -2169,9 +2589,7 @@ async fn turns_get(
 }
 
 /// Get recent turns across all sessions
-async fn turns_recent(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn turns_recent(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let turns = state.turn_history.get_recent_turns(20);
     Json(serde_json::json!({
         "turns": turns,
@@ -2180,9 +2598,7 @@ async fn turns_recent(
 }
 
 /// Get turn statistics
-async fn turns_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn turns_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let stats = state.turn_history.get_stats();
     Json(serde_json::json!({
         "stats": stats,
@@ -2195,21 +2611,22 @@ async fn turns_stats_period(
     axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
 ) -> Json<serde_json::Value> {
     use crate::agent::turn_history::StatsPeriod;
-    
+
     let period_str = params.get("period").map(|s| s.as_str()).unwrap_or("daily");
-    let limit: usize = params.get("limit")
+    let limit: usize = params
+        .get("limit")
         .and_then(|s| s.parse().ok())
         .unwrap_or(7);
-    
+
     let period = match period_str {
         "hourly" | "hour" => StatsPeriod::Hourly,
         "weekly" | "week" => StatsPeriod::Weekly,
         _ => StatsPeriod::Daily,
     };
-    
+
     // Limit to reasonable range
     let limit = limit.min(168); // Max 168 hours (1 week of hourly)
-    
+
     let stats = state.turn_history.get_stats_by_period(period, limit);
     Json(serde_json::json!({
         "period": period_str,
@@ -2219,14 +2636,12 @@ async fn turns_stats_period(
 }
 
 /// Export all turn history as JSON for download/backup
-async fn turns_export(
-    State(state): State<Arc<HttpState>>,
-) -> impl axum::response::IntoResponse {
+async fn turns_export(State(state): State<Arc<HttpState>>) -> impl axum::response::IntoResponse {
     use axum::http::header;
 
     let all_turns = state.turn_history.get_all_sessions_turns();
     let turn_count: usize = all_turns.values().map(|t| t.len()).sum();
-    
+
     let body = serde_json::json!({
         "exported_at": chrono::Utc::now().to_rfc3339(),
         "version": "1.0",
@@ -2235,7 +2650,7 @@ async fn turns_export(
     });
 
     let json = serde_json::to_string_pretty(&body).unwrap_or_default();
-    
+
     axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "application/json")
         .body(axum::body::Body::from(json))
@@ -2327,9 +2742,7 @@ async fn session_accomplishments_sessions_list(
 }
 
 /// Get tool performance statistics
-async fn tool_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn tool_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let stats = state.turn_history.get_tool_stats();
     Json(serde_json::json!({
         "stats": stats,
@@ -2341,9 +2754,7 @@ async fn tool_stats(
 // ============================================================
 
 /// Get full pattern analysis from the tool pattern learner
-async fn pattern_analysis(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn pattern_analysis(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let learner = state.tool_pattern_learner.read();
     let analysis = learner.get_analysis();
     Json(serde_json::json!({
@@ -2376,17 +2787,15 @@ async fn pattern_analysis(
 }
 
 /// Trigger pattern learning from turn history
-async fn pattern_learn(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn pattern_learn(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     // Get all turns from turn history
     let all_turns = state.turn_history.get_all_sessions_turns();
     let all_turn_records: Vec<_> = all_turns.into_values().flatten().collect();
-    
+
     // Learn from all turns
     let mut learner = state.tool_pattern_learner.write();
     learner.learn_from_turns(&all_turn_records);
-    
+
     let analysis = learner.get_analysis();
     Json(serde_json::json!({
         "success": true,
@@ -2433,10 +2842,13 @@ async fn pattern_suggestions(
     State(state): State<Arc<HttpState>>,
     axum::extract::Path(current_tools): axum::extract::Path<String>,
 ) -> Json<serde_json::Value> {
-    let tools: Vec<String> = current_tools.split(',').map(|s| s.trim().to_string()).collect();
+    let tools: Vec<String> = current_tools
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
     let learner = state.tool_pattern_learner.read();
     let suggestions = learner.get_successful_next_tools(&tools);
-    
+
     Json(serde_json::json!({
         "currentTools": tools,
         "suggestedNextTools": suggestions,
@@ -2444,9 +2856,7 @@ async fn pattern_suggestions(
 }
 
 /// Get tool usage tips based on learned patterns
-async fn pattern_tips(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn pattern_tips(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let learner = state.tool_pattern_learner.read();
     let tips = learner.generate_tips();
     Json(serde_json::json!({
@@ -2480,9 +2890,7 @@ async fn pattern_by_tool(
 // ============================================================
 
 /// Get recent self-evaluations
-async fn evaluations_recent(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn evaluations_recent(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let evaluations = state.self_evaluation_manager.get_recent(20);
     let summaries: Vec<_> = evaluations.iter().map(|e| e.summary()).collect();
     let stats = state.self_evaluation_manager.get_stats();
@@ -2494,9 +2902,7 @@ async fn evaluations_recent(
 }
 
 /// Get overall self-evaluation statistics
-async fn evaluations_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn evaluations_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let stats = state.self_evaluation_manager.get_stats();
     Json(serde_json::json!({
         "stats": stats,
@@ -2552,16 +2958,18 @@ async fn session_quality_get(
             "cached": true,
         }));
     }
-    
+
     // Get turn history for this session
     let turns = state.turn_history.get_turn_records(&session_id);
-    
+
     // Get evaluations for this session
     let evaluations = state.self_evaluation_manager.get_by_session(&session_id);
-    
+
     // Analyze session quality (will cache the result)
-    let quality = state.session_quality_manager.analyze_session(&session_id, &turns, &evaluations);
-    
+    let quality = state
+        .session_quality_manager
+        .analyze_session(&session_id, &turns, &evaluations);
+
     Json(serde_json::json!({
         "success": true,
         "quality": quality,
@@ -2575,7 +2983,7 @@ async fn session_quality_invalidate(
     axum::extract::Path(session_id): axum::extract::Path<String>,
 ) -> Json<serde_json::Value> {
     state.session_quality_manager.invalidate(&session_id);
-    
+
     Json(serde_json::json!({
         "success": true,
         "message": "Session quality cache cleared",
@@ -2583,23 +2991,24 @@ async fn session_quality_invalidate(
 }
 
 /// Get session quality summary list for all sessions
-async fn session_quality_list(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn session_quality_list(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     // Use cached summaries from the manager
     let summaries = state.session_quality_manager.get_summaries();
-    
-    let qualities: Vec<serde_json::Value> = summaries.iter().map(|s| {
-        serde_json::json!({
-            "sessionId": s.session_id,
-            "qualityScore": s.quality_score,
-            "turnCount": s.turn_count,
-            "issueCount": s.issue_count,
-            "rating": s.rating,
-            "lastActivity": s.last_activity,
+
+    let qualities: Vec<serde_json::Value> = summaries
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "sessionId": s.session_id,
+                "qualityScore": s.quality_score,
+                "turnCount": s.turn_count,
+                "issueCount": s.issue_count,
+                "rating": s.rating,
+                "lastActivity": s.last_activity,
+            })
         })
-    }).collect();
-    
+        .collect();
+
     Json(serde_json::json!({
         "success": true,
         "sessions": qualities,
@@ -2612,42 +3021,48 @@ async fn session_quality_list(
 // ============================================================
 
 /// Get performance insights - actionable recommendations for agent improvement
-async fn performance_insights(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn performance_insights(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     use crate::agent::performance_insights::PerformanceInsightsEngine;
-    
+
     let engine = PerformanceInsightsEngine::new();
     let analysis = engine.analyze(
         &state.turn_history,
         &state.self_evaluation_manager,
         // Note: session_quality_manager not currently used in analysis
     );
-    
+
     // Convert insights to JSON
-    let insights: Vec<serde_json::Value> = analysis.insights.iter().map(|i| {
-        serde_json::json!({
-            "id": i.id,
-            "category": i.category.display_name(),
-            "severity": i.severity.display_name(),
-            "title": i.title,
-            "description": i.description,
-            "suggestions": i.suggestions,
-            "data": i.data,
-            "createdAt": i.created_at.to_rfc3339(),
+    let insights: Vec<serde_json::Value> = analysis
+        .insights
+        .iter()
+        .map(|i| {
+            serde_json::json!({
+                "id": i.id,
+                "category": i.category.display_name(),
+                "severity": i.severity.display_name(),
+                "title": i.title,
+                "description": i.description,
+                "suggestions": i.suggestions,
+                "data": i.data,
+                "createdAt": i.created_at.to_rfc3339(),
+            })
         })
-    }).collect();
-    
+        .collect();
+
     // Convert tool patterns
-    let patterns: Vec<serde_json::Value> = analysis.tool_patterns.iter().map(|p| {
-        serde_json::json!({
-            "tools": p.tools,
-            "occurrences": p.occurrences,
-            "successRate": p.success_rate,
-            "isReliable": p.is_reliable,
+    let patterns: Vec<serde_json::Value> = analysis
+        .tool_patterns
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "tools": p.tools,
+                "occurrences": p.occurrences,
+                "successRate": p.success_rate,
+                "isReliable": p.is_reliable,
+            })
         })
-    }).collect();
-    
+        .collect();
+
     Json(serde_json::json!({
         "success": true,
         "insights": insights,
@@ -2703,12 +3118,10 @@ async fn conversation_summary_get(
                 "systemPrompt": if needs_summary { summary.to_system_prompt() } else { String::new() },
             }))
         }
-        None => {
-            Json(serde_json::json!({
-                "success": false,
-                "error": "No conversation summary found for this session",
-            }))
-        }
+        None => Json(serde_json::json!({
+            "success": false,
+            "error": "No conversation summary found for this session",
+        })),
     }
 }
 
@@ -2763,7 +3176,9 @@ async fn suggestions_dismiss(
     State(state): State<Arc<HttpState>>,
     axum::extract::Path((session_id, suggestion_id)): axum::extract::Path<(String, String)>,
 ) -> Json<serde_json::Value> {
-    let dismissed = state.suggestion_manager.dismiss(&session_id, &suggestion_id);
+    let dismissed = state
+        .suggestion_manager
+        .dismiss(&session_id, &suggestion_id);
     if dismissed {
         state.event_emitter.emit(Event::SuggestionDismissed {
             session_id: session_id.clone(),
@@ -2782,9 +3197,7 @@ async fn suggestions_dismiss(
 // ============================================================================
 
 /// Get current summarizer configuration
-async fn summarizer_config_get(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn summarizer_config_get(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let config = state.agent.get_summarizer_config();
     Json(serde_json::json!({
         "config": {
@@ -2800,11 +3213,19 @@ async fn summarizer_config_update(
     State(state): State<Arc<HttpState>>,
     Json(payload): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
-    let min_messages = payload.get("minMessages").and_then(|v| v.as_u64()).map(|v| v as usize);
-    let token_threshold = payload.get("tokenThreshold").and_then(|v| v.as_u64()).map(|v| v as usize);
+    let min_messages = payload
+        .get("minMessages")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize);
+    let token_threshold = payload
+        .get("tokenThreshold")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize);
     let enabled = payload.get("enabled").and_then(|v| v.as_bool());
 
-    let updated = state.agent.update_summarizer_config(min_messages, token_threshold, enabled);
+    let updated = state
+        .agent
+        .update_summarizer_config(min_messages, token_threshold, enabled);
     Json(serde_json::json!({
         "config": {
             "minMessages": updated.min_messages,
@@ -2815,9 +3236,7 @@ async fn summarizer_config_update(
 }
 
 /// Get summary history statistics
-async fn summarizer_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn summarizer_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let stats = state.agent.get_summary_stats();
     Json(serde_json::json!({
         "stats": {
@@ -2834,21 +3253,27 @@ async fn summarizer_history_list(
     State(state): State<Arc<HttpState>>,
     axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
 ) -> Json<serde_json::Value> {
-    let limit: usize = params.get("limit")
+    let limit: usize = params
+        .get("limit")
         .and_then(|v| v.parse().ok())
         .unwrap_or(100);
-    
+
     let history = state.agent.get_summary_history(limit);
-    let entries: Vec<_> = history.into_iter().map(|e| serde_json::json!({
-        "sessionId": e.session_id,
-        "messagesSummarized": e.messages_summarized,
-        "originalTokens": e.original_tokens,
-        "summaryTokens": e.summary_tokens,
-        "compressionRatio": e.compression_ratio,
-        "topics": e.topics,
-        "createdAt": e.created_at.to_rfc3339(),
-    })).collect();
-    
+    let entries: Vec<_> = history
+        .into_iter()
+        .map(|e| {
+            serde_json::json!({
+                "sessionId": e.session_id,
+                "messagesSummarized": e.messages_summarized,
+                "originalTokens": e.original_tokens,
+                "summaryTokens": e.summary_tokens,
+                "compressionRatio": e.compression_ratio,
+                "topics": e.topics,
+                "createdAt": e.created_at.to_rfc3339(),
+            })
+        })
+        .collect();
+
     Json(serde_json::json!({
         "entries": entries,
         "count": entries.len(),
@@ -2861,16 +3286,21 @@ async fn summarizer_history_session(
     axum::extract::Path(session_id): axum::extract::Path<String>,
 ) -> Json<serde_json::Value> {
     let history = state.agent.get_session_summary_history(&session_id);
-    let entries: Vec<_> = history.into_iter().map(|e| serde_json::json!({
-        "sessionId": e.session_id,
-        "messagesSummarized": e.messages_summarized,
-        "originalTokens": e.original_tokens,
-        "summaryTokens": e.summary_tokens,
-        "compressionRatio": e.compression_ratio,
-        "topics": e.topics,
-        "createdAt": e.created_at.to_rfc3339(),
-    })).collect();
-    
+    let entries: Vec<_> = history
+        .into_iter()
+        .map(|e| {
+            serde_json::json!({
+                "sessionId": e.session_id,
+                "messagesSummarized": e.messages_summarized,
+                "originalTokens": e.original_tokens,
+                "summaryTokens": e.summary_tokens,
+                "compressionRatio": e.compression_ratio,
+                "topics": e.topics,
+                "createdAt": e.created_at.to_rfc3339(),
+            })
+        })
+        .collect();
+
     Json(serde_json::json!({
         "sessionId": session_id,
         "entries": entries,
@@ -2879,9 +3309,7 @@ async fn summarizer_history_session(
 }
 
 /// Get context health report
-async fn context_health_get(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn context_health_get(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let report = state.context_health_monitor.generate_report();
     Json(serde_json::json!({
         "health": {
@@ -2925,9 +3353,7 @@ async fn context_health_get(
 }
 
 /// Reset context health statistics
-async fn context_health_reset(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn context_health_reset(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     state.context_health_monitor.reset();
     Json(serde_json::json!({
         "success": true,
@@ -2995,9 +3421,7 @@ async fn context_advisor_reset(
 }
 
 /// Get execution safety statistics
-async fn safety_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn safety_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let stats = state.agent.get_safety_stats();
     Json(serde_json::json!({
         "stats": stats,
@@ -3029,9 +3453,7 @@ async fn safety_session_state(
 }
 
 /// Get current execution safety configuration
-async fn safety_config_get(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn safety_config_get(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let config = state.agent.get_safety_config();
     Json(serde_json::json!({
         "config": config,
@@ -3044,24 +3466,27 @@ async fn safety_config_update(
     State(state): State<Arc<HttpState>>,
     Json(payload): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
-    let max_consecutive_turns = payload.get("maxConsecutiveTurns")
+    let max_consecutive_turns = payload
+        .get("maxConsecutiveTurns")
         .and_then(|v| v.as_u64())
         .map(|v| v as usize);
-    let warning_threshold_pct = payload.get("warningThresholdPct")
+    let warning_threshold_pct = payload
+        .get("warningThresholdPct")
         .and_then(|v| v.as_u64())
         .map(|v| v as u8);
     let enabled = payload.get("enabled").and_then(|v| v.as_bool());
 
     // Parse safety action from string
-    let safety_action = payload.get("safetyAction").and_then(|v| v.as_str()).map(|s| {
-        match s {
+    let safety_action = payload
+        .get("safetyAction")
+        .and_then(|v| v.as_str())
+        .map(|s| match s {
             "warn" => crate::agent::SafetyAction::Warn,
             "summarize" => crate::agent::SafetyAction::Summarize,
             "halt" => crate::agent::SafetyAction::Halt,
             "stop" => crate::agent::SafetyAction::Stop,
             _ => crate::agent::SafetyAction::Warn,
-        }
-    });
+        });
 
     let result = state.agent.update_safety_config(
         max_consecutive_turns,
@@ -3080,7 +3505,10 @@ async fn safety_config_update(
 async fn feedback_submit(
     State(state): State<Arc<HttpState>>,
     Json(request): Json<crate::agent::turn_feedback::SubmitFeedbackRequest>,
-) -> (HttpStatusCode, Json<crate::agent::turn_feedback::SubmitFeedbackResponse>) {
+) -> (
+    HttpStatusCode,
+    Json<crate::agent::turn_feedback::SubmitFeedbackResponse>,
+) {
     // Parse rating
     let rating = match request.parse_rating() {
         Some(r) => r,
@@ -3092,7 +3520,10 @@ async fn feedback_submit(
                     turn_id: request.turn_id,
                     session_id: request.session_id,
                     rating: request.rating,
-                    error: Some("Invalid rating. Must be 'thumbs_up', 'thumbs_down', or 'neutral'".to_string()),
+                    error: Some(
+                        "Invalid rating. Must be 'thumbs_up', 'thumbs_down', or 'neutral'"
+                            .to_string(),
+                    ),
                 }),
             );
         }
@@ -3131,7 +3562,7 @@ async fn feedback_get(
     axum::extract::Path(turn_id): axum::extract::Path<String>,
 ) -> Json<crate::agent::turn_feedback::GetFeedbackResponse> {
     let feedback = state.turn_feedback.get_turn_feedback(&turn_id);
-    
+
     Json(crate::agent::turn_feedback::GetFeedbackResponse {
         feedback,
         error: None,
@@ -3145,7 +3576,7 @@ async fn feedback_session_list(
 ) -> Json<crate::agent::turn_feedback::SessionFeedbackResponse> {
     let feedback = state.turn_feedback.get_session_feedback(&session_id);
     let count = feedback.len();
-    
+
     Json(crate::agent::turn_feedback::SessionFeedbackResponse {
         session_id,
         feedback,
@@ -3158,20 +3589,18 @@ async fn feedback_session_summary(
     State(state): State<Arc<HttpState>>,
     axum::extract::Path(session_id): axum::extract::Path<String>,
 ) -> Json<crate::agent::turn_feedback::SessionFeedbackSummaryResponse> {
-    let summary = state.turn_feedback.get_session_feedback_summary(&session_id);
-    
-    Json(crate::agent::turn_feedback::SessionFeedbackSummaryResponse {
-        summary,
-    })
+    let summary = state
+        .turn_feedback
+        .get_session_feedback_summary(&session_id);
+
+    Json(crate::agent::turn_feedback::SessionFeedbackSummaryResponse { summary })
 }
 
 /// Get global feedback statistics
-async fn feedback_global_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<serde_json::Value> {
+async fn feedback_global_stats(State(state): State<Arc<HttpState>>) -> Json<serde_json::Value> {
     let stats = state.turn_feedback.get_global_stats();
     let sessions = state.turn_feedback.get_sessions_with_feedback();
-    
+
     Json(serde_json::json!({
         "stats": {
             "totalFeedback": stats.total_feedback,
@@ -3190,7 +3619,8 @@ async fn feedback_trend_analysis(
     axum::extract::Query(params): axum::extract::Query<TrendAnalysisParams>,
 ) -> Json<crate::agent::feedback_trend::FeedbackTrendAnalysis> {
     let session_id = params.session_id.as_deref();
-    let analysis = crate::agent::FeedbackTrendAnalyzer::analyze_trends(&state.turn_feedback, session_id);
+    let analysis =
+        crate::agent::FeedbackTrendAnalyzer::analyze_trends(&state.turn_feedback, session_id);
     Json(analysis)
 }
 
@@ -3205,7 +3635,9 @@ pub struct TrendAnalysisParams {
 // Proactive Alerts API Handlers
 // ============================================================================
 
-use crate::agent::proactive_alerts::{AlertCategory, AlertRule, ProactiveAlert, ProactiveAlertStats};
+use crate::agent::proactive_alerts::{
+    AlertCategory, AlertRule, ProactiveAlert, ProactiveAlertStats,
+};
 
 /// Get all alerts (with optional filtering)
 async fn alerts_list(
@@ -3262,9 +3694,7 @@ pub struct AlertsListResponse {
 }
 
 /// Get alert statistics
-async fn alerts_stats(
-    State(state): State<Arc<HttpState>>,
-) -> Json<ProactiveAlertStats> {
+async fn alerts_stats(State(state): State<Arc<HttpState>>) -> Json<ProactiveAlertStats> {
     Json(state.proactive_alerts.read().get_stats())
 }
 
@@ -3302,9 +3732,7 @@ pub struct AlertDeleteResponse {
 }
 
 /// Clear all alerts
-async fn alerts_clear(
-    State(state): State<Arc<HttpState>>,
-) -> Json<AlertClearResponse> {
+async fn alerts_clear(State(state): State<Arc<HttpState>>) -> Json<AlertClearResponse> {
     state.proactive_alerts.write().clear_alerts();
     Json(AlertClearResponse { success: true })
 }
@@ -3320,8 +3748,10 @@ async fn alerts_rules_get(
     State(state): State<Arc<HttpState>>,
     axum::extract::Query(params): axum::extract::Query<AlertRulesParams>,
 ) -> Json<AlertRulesResponse> {
-    let category = params.category.as_ref().and_then(|c| {
-        match c.to_lowercase().as_str() {
+    let category = params
+        .category
+        .as_ref()
+        .and_then(|c| match c.to_lowercase().as_str() {
             "context_health" => Some(AlertCategory::ContextHealth),
             "feedback_trend" => Some(AlertCategory::FeedbackTrend),
             "safety" => Some(AlertCategory::Safety),
@@ -3331,8 +3761,7 @@ async fn alerts_rules_get(
             "self_evaluation" => Some(AlertCategory::SelfEvaluation),
             "general" => Some(AlertCategory::General),
             _ => None,
-        }
-    });
+        });
 
     let rules = state.proactive_alerts.read().get_rules(category);
     Json(AlertRulesResponse { rules })
@@ -3382,7 +3811,11 @@ async fn alerts_rules_update(
 
     Json(AlertRuleUpdateResponse {
         success,
-        error: if success { None } else { Some("Rule not found".to_string()) },
+        error: if success {
+            None
+        } else {
+            Some("Rule not found".to_string())
+        },
     })
 }
 

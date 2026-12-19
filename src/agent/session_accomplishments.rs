@@ -25,11 +25,11 @@
 
 use crate::agent::turn_summary::AgentTurnSummary;
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use parking_lot::RwLock;
 
 /// Type of accomplishment
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -213,13 +213,28 @@ pub struct SessionAccomplishmentSummary {
 impl SessionAccomplishmentSummary {
     /// Generate a text summary for display
     pub fn to_text_summary(&self) -> String {
-        let mut lines = vec![format!("📋 Session Accomplishments ({} turns)", self.stats.turns_with_accomplishments)];
+        let mut lines = vec![format!(
+            "📋 Session Accomplishments ({} turns)",
+            self.stats.turns_with_accomplishments
+        )];
 
         // Files modified
         if !self.stats.files_modified.is_empty() {
-            lines.push(format!("├─ 📄 Files Modified: {}", self.stats.files_modified.len()));
+            lines.push(format!(
+                "├─ 📄 Files Modified: {}",
+                self.stats.files_modified.len()
+            ));
             for (i, file) in self.stats.files_modified.iter().take(5).enumerate() {
-                let prefix = if i == self.stats.files_modified.iter().take(5).count().min(self.stats.files_modified.len()) - 1 {
+                let prefix = if i
+                    == self
+                        .stats
+                        .files_modified
+                        .iter()
+                        .take(5)
+                        .count()
+                        .min(self.stats.files_modified.len())
+                        - 1
+                {
                     "└─"
                 } else {
                     "├─"
@@ -227,30 +242,45 @@ impl SessionAccomplishmentSummary {
                 lines.push(format!("│  {} {}", prefix, file));
             }
             if self.stats.files_modified.len() > 5 {
-                lines.push(format!("│  └─ ... and {} more", self.stats.files_modified.len() - 5));
+                lines.push(format!(
+                    "│  └─ ... and {} more",
+                    self.stats.files_modified.len() - 5
+                ));
             }
         }
 
         // Tasks completed
-        let tasks: Vec<_> = self.accomplishments.iter()
+        let tasks: Vec<_> = self
+            .accomplishments
+            .iter()
             .filter(|a| a.accomplishment_type == AccomplishmentType::TaskCompleted)
             .collect();
         if !tasks.is_empty() {
             lines.push(format!("├─ ✅ Tasks Completed: {}", tasks.len()));
             for (i, task) in tasks.iter().take(5).enumerate() {
-                let prefix = if i == tasks.len().min(5) - 1 { "└─" } else { "├─" };
+                let prefix = if i == tasks.len().min(5) - 1 {
+                    "└─"
+                } else {
+                    "├─"
+                };
                 lines.push(format!("│  {} {}", prefix, task.description));
             }
         }
 
         // Problems fixed
-        let problems: Vec<_> = self.accomplishments.iter()
+        let problems: Vec<_> = self
+            .accomplishments
+            .iter()
             .filter(|a| a.accomplishment_type == AccomplishmentType::ProblemFixed)
             .collect();
         if !problems.is_empty() {
             lines.push(format!("├─ 🔧 Problems Fixed: {}", problems.len()));
             for (i, prob) in problems.iter().take(5).enumerate() {
-                let prefix = if i == problems.len().min(5) - 1 { "└─" } else { "├─" };
+                let prefix = if i == problems.len().min(5) - 1 {
+                    "└─"
+                } else {
+                    "├─"
+                };
                 lines.push(format!("│  {} {}", prefix, prob.description));
             }
         }
@@ -259,11 +289,15 @@ impl SessionAccomplishmentSummary {
         if !self.stats.tool_usage.is_empty() {
             let total_tools: usize = self.stats.tool_usage.values().sum();
             let success_pct = (self.stats.success_rate * 100.0) as usize;
-            lines.push(format!("├─ 🔧 Tools Used: {} total ({}% success)", total_tools, success_pct));
+            lines.push(format!(
+                "├─ 🔧 Tools Used: {} total ({}% success)",
+                total_tools, success_pct
+            ));
             let mut sorted_tools: Vec<_> = self.stats.tool_usage.iter().collect();
             sorted_tools.sort_by(|a, b| b.1.cmp(a.1));
             for (i, (tool, count)) in sorted_tools.iter().take(5).enumerate() {
-                let prefix = if i == sorted_tools.iter().take(5).count().min(sorted_tools.len()) - 1 {
+                let prefix = if i == sorted_tools.iter().take(5).count().min(sorted_tools.len()) - 1
+                {
                     "└─"
                 } else {
                     "├─"
@@ -280,10 +314,15 @@ impl SessionAccomplishmentSummary {
         let mut parts = vec![];
 
         if !self.stats.files_modified.is_empty() {
-            parts.push(format!("Files modified: {}", self.stats.files_modified.join(", ")));
+            parts.push(format!(
+                "Files modified: {}",
+                self.stats.files_modified.join(", ")
+            ));
         }
 
-        let tasks: Vec<_> = self.accomplishments.iter()
+        let tasks: Vec<_> = self
+            .accomplishments
+            .iter()
             .filter(|a| a.accomplishment_type == AccomplishmentType::TaskCompleted)
             .collect();
         if !tasks.is_empty() {
@@ -291,11 +330,14 @@ impl SessionAccomplishmentSummary {
             parts.push(format!("Tasks completed: {}", task_descriptions.join("; ")));
         }
 
-        let problems: Vec<_> = self.accomplishments.iter()
+        let problems: Vec<_> = self
+            .accomplishments
+            .iter()
             .filter(|a| a.accomplishment_type == AccomplishmentType::ProblemFixed)
             .collect();
         if !problems.is_empty() {
-            let prob_descriptions: Vec<_> = problems.iter().map(|p| p.description.clone()).collect();
+            let prob_descriptions: Vec<_> =
+                problems.iter().map(|p| p.description.clone()).collect();
             parts.push(format!("Problems fixed: {}", prob_descriptions.join("; ")));
         }
 
@@ -340,7 +382,9 @@ impl SessionAccomplishments {
 
         // Record tool executions as accomplishments
         for tool in &turn_summary.tool_summaries {
-            if let Some(ac_type) = Self::tool_to_accomplishment_type(&tool.tool_name, &tool.summary, tool.success) {
+            if let Some(ac_type) =
+                Self::tool_to_accomplishment_type(&tool.tool_name, &tool.summary, tool.success)
+            {
                 let ac = Accomplishment::new(
                     ac_type,
                     tool.summary.clone(),
@@ -364,7 +408,11 @@ impl SessionAccomplishments {
     }
 
     /// Determine accomplishment type from tool name and summary
-    fn tool_to_accomplishment_type(tool_name: &str, summary: &str, success: bool) -> Option<AccomplishmentType> {
+    fn tool_to_accomplishment_type(
+        tool_name: &str,
+        summary: &str,
+        success: bool,
+    ) -> Option<AccomplishmentType> {
         if !success {
             return None;
         }
@@ -372,7 +420,10 @@ impl SessionAccomplishments {
         let tool_name = tool_name.to_lowercase();
         let summary_lower = summary.to_lowercase();
 
-        if tool_name.contains("write_file") || tool_name.contains("edit") || tool_name.contains("create") {
+        if tool_name.contains("write_file")
+            || tool_name.contains("edit")
+            || tool_name.contains("create")
+        {
             // Check if it's a file modification
             if summary_lower.contains("created") || summary_lower.contains("written") {
                 return Some(AccomplishmentType::FileModified);
@@ -389,7 +440,8 @@ impl SessionAccomplishments {
         }
 
         if (tool_name.contains("grep") || tool_name.contains("find") || tool_name.contains("read"))
-            && (summary_lower.contains("found") || summary_lower.contains("analyzed")) {
+            && (summary_lower.contains("found") || summary_lower.contains("analyzed"))
+        {
             return Some(AccomplishmentType::CodeAnalyzed);
         }
 
@@ -402,7 +454,12 @@ impl SessionAccomplishments {
         for ac in &self.accomplishments {
             if let Some(ref evidence) = ac.evidence {
                 for e in evidence {
-                    if e.contains('/') || e.contains('\\') || e.ends_with(".rs") || e.ends_with(".toml") || e.ends_with(".json") {
+                    if e.contains('/')
+                        || e.contains('\\')
+                        || e.ends_with(".rs")
+                        || e.ends_with(".toml")
+                        || e.ends_with(".json")
+                    {
                         files.push(e.clone());
                     }
                 }
@@ -411,7 +468,15 @@ impl SessionAccomplishments {
             let desc = &ac.description;
             let parts: Vec<_> = desc.split_whitespace().collect();
             for part in parts {
-                if (part.contains('/') || part.contains('\\')) && (part.ends_with(".rs") || part.ends_with(".toml") || part.ends_with(".json") || part.ends_with(".md") || part.ends_with(".txt") || part.ends_with(".yaml") || part.ends_with(".yml")) {
+                if (part.contains('/') || part.contains('\\'))
+                    && (part.ends_with(".rs")
+                        || part.ends_with(".toml")
+                        || part.ends_with(".json")
+                        || part.ends_with(".md")
+                        || part.ends_with(".txt")
+                        || part.ends_with(".yaml")
+                        || part.ends_with(".yml"))
+                {
                     files.push(part.to_string());
                 }
             }
@@ -426,7 +491,8 @@ impl SessionAccomplishments {
     pub fn generate_stats(&self) -> SessionAccomplishmentStats {
         let mut stats = SessionAccomplishmentStats::new();
         stats.total_count = self.accomplishments.len();
-        stats.turns_with_accomplishments = self.accomplishments
+        stats.turns_with_accomplishments = self
+            .accomplishments
             .iter()
             .map(|a| a.turn_id.as_str())
             .collect::<std::collections::HashSet<_>>()
@@ -506,7 +572,9 @@ impl SessionAccomplishmentsManager {
         if let Some(existing) = sessions.get(session_id) {
             return existing.clone();
         }
-        let new_ac = Arc::new(RwLock::new(SessionAccomplishments::new(session_id.to_string())));
+        let new_ac = Arc::new(RwLock::new(SessionAccomplishments::new(
+            session_id.to_string(),
+        )));
         sessions.insert(session_id.to_string(), new_ac.clone());
         new_ac
     }
@@ -526,24 +594,29 @@ impl SessionAccomplishmentsManager {
     /// Get summary for a session
     pub fn get_summary(&self, session_id: &str) -> Option<SessionAccomplishmentSummary> {
         let sessions = self.sessions.read();
-        sessions.get(session_id).map(|ac| ac.read().generate_summary())
+        sessions
+            .get(session_id)
+            .map(|ac| ac.read().generate_summary())
     }
 
     /// Get all sessions with their accomplishment stats
     pub fn get_sessions_with_stats(&self) -> Vec<SessionWithAccomplishmentStats> {
         let sessions = self.sessions.read();
-        sessions.iter().map(|(session_id, ac_locked)| {
-            let ac = ac_locked.read();
-            let stats = ac.generate_stats();
-            SessionWithAccomplishmentStats {
-                session_id: session_id.clone(),
-                total_count: stats.total_count,
-                turns_with_accomplishments: stats.turns_with_accomplishments,
-                files_modified_count: ac.extract_file_paths().len(),
-                tasks_completed_count: *stats.by_type.get("task_completed").unwrap_or(&0),
-                problems_fixed_count: *stats.by_type.get("problem_fixed").unwrap_or(&0),
-            }
-        }).collect()
+        sessions
+            .iter()
+            .map(|(session_id, ac_locked)| {
+                let ac = ac_locked.read();
+                let stats = ac.generate_stats();
+                SessionWithAccomplishmentStats {
+                    session_id: session_id.clone(),
+                    total_count: stats.total_count,
+                    turns_with_accomplishments: stats.turns_with_accomplishments,
+                    files_modified_count: ac.extract_file_paths().len(),
+                    tasks_completed_count: *stats.by_type.get("task_completed").unwrap_or(&0),
+                    problems_fixed_count: *stats.by_type.get("problem_fixed").unwrap_or(&0),
+                }
+            })
+            .collect()
     }
 
     /// Clear accomplishments for a session
@@ -554,18 +627,23 @@ impl SessionAccomplishmentsManager {
 
     /// Find accomplishments from other sessions relevant to the current message
     /// This helps the Agent understand what the user has accomplished in similar tasks
-    pub fn find_relevant_accomplishments(&self, message: &str, current_session_id: &str, limit: usize) -> String {
+    pub fn find_relevant_accomplishments(
+        &self,
+        message: &str,
+        current_session_id: &str,
+        limit: usize,
+    ) -> String {
         // First pass: collect all accomplishments from other sessions (clone to avoid borrow issues)
         let all_accomplishments: Vec<(String, Accomplishment)> = {
             let sessions = self.sessions.read();
             let mut result = Vec::new();
-            
+
             for (session_id, ac_locked) in sessions.iter() {
                 // Skip the current session to avoid redundancy
                 if session_id == current_session_id {
                     continue;
                 }
-                
+
                 let ac = ac_locked.read();
                 for acc in ac.get_accomplishments() {
                     result.push((session_id.clone(), acc.clone()));
@@ -573,52 +651,91 @@ impl SessionAccomplishmentsManager {
             }
             result
         };
-        
+
         if all_accomplishments.is_empty() {
             return String::new();
         }
-        
+
         // Score each accomplishment by relevance
         let message_lower = message.to_lowercase();
-        let words: Vec<&str> = message_lower.split_whitespace()
+        let words: Vec<&str> = message_lower
+            .split_whitespace()
             .filter(|w| w.len() > 2) // Skip very short words
             .collect();
-        
+
         // Important keywords that indicate relevance
         let important_patterns = [
-            "rust", "cargo", "python", "javascript", "typescript", "java", "go", "c++",
-            "bug", "error", "fix", "issue", "problem",
-            "file", "code", "script", "function", "class", "module",
-            "test", "debug", "refactor", "implement", "add", "create", "update",
-            "config", "setting", "install", "setup", "build", "compile",
-            "api", "http", "web", "server", "client",
-            "database", "sql", "query",
-            "git", "github", "commit", "branch",
+            "rust",
+            "cargo",
+            "python",
+            "javascript",
+            "typescript",
+            "java",
+            "go",
+            "c++",
+            "bug",
+            "error",
+            "fix",
+            "issue",
+            "problem",
+            "file",
+            "code",
+            "script",
+            "function",
+            "class",
+            "module",
+            "test",
+            "debug",
+            "refactor",
+            "implement",
+            "add",
+            "create",
+            "update",
+            "config",
+            "setting",
+            "install",
+            "setup",
+            "build",
+            "compile",
+            "api",
+            "http",
+            "web",
+            "server",
+            "client",
+            "database",
+            "sql",
+            "query",
+            "git",
+            "github",
+            "commit",
+            "branch",
         ];
-        
+
         let mut scored: Vec<(i32, String, Accomplishment)> = Vec::new();
-        
+
         for (session_id, acc) in all_accomplishments {
             let mut score = 0i32;
             let desc_lower = acc.description.to_lowercase();
-            let evidence_text = acc.evidence.as_ref()
+            let evidence_text = acc
+                .evidence
+                .as_ref()
                 .map(|e| e.join(" ").to_lowercase())
                 .unwrap_or_default();
-            
+
             // Check description for keyword matches
             for word in &words {
                 if desc_lower.contains(word) {
                     score += 1;
                 }
             }
-            
+
             // Check evidence for keyword matches
             for evidence_item in evidence_text.split_whitespace() {
                 if words.iter().any(|w| evidence_item.contains(w)) {
                     score += 2; // Evidence matches are worth more
                 }
             }
-            
+
             // Boost for important patterns
             let combined = format!("{} {}", desc_lower, evidence_text);
             for pattern in important_patterns {
@@ -626,44 +743,47 @@ impl SessionAccomplishmentsManager {
                     score += 3;
                 }
             }
-            
+
             // Type-based boosting - certain types are generally more informative
             match acc.accomplishment_type {
-                AccomplishmentType::TaskCompleted | 
-                AccomplishmentType::ProblemFixed |
-                AccomplishmentType::DecisionMade => {
+                AccomplishmentType::TaskCompleted
+                | AccomplishmentType::ProblemFixed
+                | AccomplishmentType::DecisionMade => {
                     // These are high-value accomplishments
                     score += 2;
                 }
                 _ => {}
             }
-            
+
             if score > 0 {
                 scored.push((score, session_id, acc));
             }
         }
-        
+
         // Sort by score descending
         scored.sort_by(|a, b| b.0.cmp(&a.0));
-        
+
         // Take top results
         let top_results: Vec<_> = scored.into_iter().take(limit).collect();
-        
+
         if top_results.is_empty() {
             return String::new();
         }
-        
+
         // Format as context prompt
         let mut parts = vec![
             "## Relevant Past Accomplishments\n".to_string(),
-            "Based on your history, here are relevant accomplishments from other sessions:\n".to_string(),
+            "Based on your history, here are relevant accomplishments from other sessions:\n"
+                .to_string(),
         ];
-        
+
         for (_score, session_id, acc) in top_results {
-            let evidence_str = acc.evidence.as_ref()
+            let evidence_str = acc
+                .evidence
+                .as_ref()
                 .map(|e| format!(" (Evidence: {})", e.join(", ")))
                 .unwrap_or_default();
-            
+
             parts.push(format!(
                 "- [{}] {}: {}{}",
                 acc.accomplishment_type.as_str(),
@@ -672,9 +792,9 @@ impl SessionAccomplishmentsManager {
                 evidence_str
             ));
         }
-        
+
         parts.push("\nUse this context to build upon previous work when relevant.".to_string());
-        
+
         parts.join("\n")
     }
 }
@@ -703,7 +823,8 @@ mod tests {
             "Updated config".to_string(),
             "turn_1".to_string(),
             0.95,
-        ).with_evidence(vec!["config.toml".to_string(), "settings.json".to_string()]);
+        )
+        .with_evidence(vec!["config.toml".to_string(), "settings.json".to_string()]);
 
         assert!(ac.evidence.is_some());
         assert_eq!(ac.evidence.as_ref().unwrap().len(), 2);
@@ -782,11 +903,8 @@ mod tests {
         assert_eq!(result, Some(AccomplishmentType::ConfigChanged));
 
         // Failed exec should not produce accomplishment
-        let result = SessionAccomplishments::tool_to_accomplishment_type(
-            "exec",
-            "Command failed",
-            false,
-        );
+        let result =
+            SessionAccomplishments::tool_to_accomplishment_type("exec", "Command failed", false);
         assert_eq!(result, None);
     }
 
@@ -794,12 +912,15 @@ mod tests {
     fn test_extract_file_paths() {
         let mut sac = SessionAccomplishments::new("session_1".to_string());
 
-        sac.record(Accomplishment::new(
-            AccomplishmentType::FileModified,
-            "Modified src/main.rs and src/lib.rs".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ).with_evidence(vec!["Cargo.toml".to_string(), "target/debug".to_string()]));
+        sac.record(
+            Accomplishment::new(
+                AccomplishmentType::FileModified,
+                "Modified src/main.rs and src/lib.rs".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            )
+            .with_evidence(vec!["Cargo.toml".to_string(), "target/debug".to_string()]),
+        );
 
         let files = sac.extract_file_paths();
         assert!(files.contains(&"src/main.rs".to_string()));
@@ -861,17 +982,21 @@ mod tests {
 
     #[test]
     fn test_manager_get_or_create() {
-        let manager = SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
+        let manager =
+            SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
 
         let ac1 = manager.get_or_create("session_1");
         assert_eq!(ac1.read().len(), 0);
 
-        manager.record_accomplishment("session_1", Accomplishment::new(
-            AccomplishmentType::TaskCompleted,
-            "Test task".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ));
+        manager.record_accomplishment(
+            "session_1",
+            Accomplishment::new(
+                AccomplishmentType::TaskCompleted,
+                "Test task".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            ),
+        );
 
         let ac2 = manager.get_or_create("session_1");
         assert_eq!(ac2.read().len(), 1);
@@ -883,14 +1008,18 @@ mod tests {
 
     #[test]
     fn test_manager_get_summary() {
-        let manager = SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
+        let manager =
+            SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
 
-        manager.record_accomplishment("session_1", Accomplishment::new(
-            AccomplishmentType::FileModified,
-            "Created file".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ));
+        manager.record_accomplishment(
+            "session_1",
+            Accomplishment::new(
+                AccomplishmentType::FileModified,
+                "Created file".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            ),
+        );
 
         let summary = manager.get_summary("session_1");
         assert!(summary.is_some());
@@ -901,14 +1030,18 @@ mod tests {
 
     #[test]
     fn test_manager_clear() {
-        let manager = SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
+        let manager =
+            SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
 
-        manager.record_accomplishment("session_1", Accomplishment::new(
-            AccomplishmentType::TaskCompleted,
-            "Test".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ));
+        manager.record_accomplishment(
+            "session_1",
+            Accomplishment::new(
+                AccomplishmentType::TaskCompleted,
+                "Test".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            ),
+        );
 
         assert!(manager.get_summary("session_1").is_some());
 
@@ -918,45 +1051,63 @@ mod tests {
 
     #[test]
     fn test_find_relevant_accomplishments() {
-        let manager = SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
+        let manager =
+            SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
 
         // Add accomplishments in session_1
-        manager.record_accomplishment("session_1", Accomplishment::new(
-            AccomplishmentType::FileModified,
-            "Created src/main.rs".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ).with_evidence(vec!["src/main.rs".to_string(), "Cargo.toml".to_string()]));
+        manager.record_accomplishment(
+            "session_1",
+            Accomplishment::new(
+                AccomplishmentType::FileModified,
+                "Created src/main.rs".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            )
+            .with_evidence(vec!["src/main.rs".to_string(), "Cargo.toml".to_string()]),
+        );
 
-        manager.record_accomplishment("session_1", Accomplishment::new(
-            AccomplishmentType::TaskCompleted,
-            "Set up Rust project".to_string(),
-            "turn_2".to_string(),
-            0.85,
-        ));
+        manager.record_accomplishment(
+            "session_1",
+            Accomplishment::new(
+                AccomplishmentType::TaskCompleted,
+                "Set up Rust project".to_string(),
+                "turn_2".to_string(),
+                0.85,
+            ),
+        );
 
         // Add accomplishments in session_2
-        manager.record_accomplishment("session_2", Accomplishment::new(
-            AccomplishmentType::ProblemFixed,
-            "Fixed Rust compilation error".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ).with_evidence(vec!["src/lib.rs".to_string()]));
+        manager.record_accomplishment(
+            "session_2",
+            Accomplishment::new(
+                AccomplishmentType::ProblemFixed,
+                "Fixed Rust compilation error".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            )
+            .with_evidence(vec!["src/lib.rs".to_string()]),
+        );
 
-        manager.record_accomplishment("session_2", Accomplishment::new(
-            AccomplishmentType::TaskCompleted,
-            "Fixed authentication bug".to_string(),
-            "turn_2".to_string(),
-            0.95,
-        ));
+        manager.record_accomplishment(
+            "session_2",
+            Accomplishment::new(
+                AccomplishmentType::TaskCompleted,
+                "Fixed authentication bug".to_string(),
+                "turn_2".to_string(),
+                0.95,
+            ),
+        );
 
         // Add accomplishments in session_3
-        manager.record_accomplishment("session_3", Accomplishment::new(
-            AccomplishmentType::FileModified,
-            "Updated Python script".to_string(),
-            "turn_1".to_string(),
-            0.8,
-        ));
+        manager.record_accomplishment(
+            "session_3",
+            Accomplishment::new(
+                AccomplishmentType::FileModified,
+                "Updated Python script".to_string(),
+                "turn_1".to_string(),
+                0.8,
+            ),
+        );
 
         // Search from session_current (which has no accomplishments)
         // Should find session_1 and session_2 accomplishments relevant to "rust"
@@ -970,38 +1121,40 @@ mod tests {
         assert!(!result.is_empty());
         assert!(result.contains("Relevant Past Accomplishments"));
         // Partial session IDs are shown (first 8 chars): "session_" = 8 chars
-        assert!(result.contains("session_") || result.contains("Rust project") || result.contains("Rust compilation"));
+        assert!(
+            result.contains("session_")
+                || result.contains("Rust project")
+                || result.contains("Rust compilation")
+        );
 
         // Should NOT contain Python-related accomplishment when searching for Rust
         assert!(!result.contains("Python"));
 
         // Search should be case insensitive
-        let result2 = manager.find_relevant_accomplishments(
-            "RUST compilation error",
-            "session_current",
-            5,
-        );
+        let result2 =
+            manager.find_relevant_accomplishments("RUST compilation error", "session_current", 5);
         assert!(!result2.is_empty());
     }
 
     #[test]
     fn test_find_relevant_excludes_current_session() {
-        let manager = SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
+        let manager =
+            SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_accomplishments"));
 
         // Add accomplishment to session_1
-        manager.record_accomplishment("session_1", Accomplishment::new(
-            AccomplishmentType::FileModified,
-            "Created main.rs".to_string(),
-            "turn_1".to_string(),
-            0.9,
-        ));
+        manager.record_accomplishment(
+            "session_1",
+            Accomplishment::new(
+                AccomplishmentType::FileModified,
+                "Created main.rs".to_string(),
+                "turn_1".to_string(),
+                0.9,
+            ),
+        );
 
         // Search from session_1 itself - should not find it (current session excluded)
-        let result = manager.find_relevant_accomplishments(
-            "main.rs file modification",
-            "session_1",
-            5,
-        );
+        let result =
+            manager.find_relevant_accomplishments("main.rs file modification", "session_1", 5);
 
         // Should be empty because we exclude the current session
         assert!(result.is_empty());
@@ -1009,13 +1162,10 @@ mod tests {
 
     #[test]
     fn test_find_relevant_with_no_sessions() {
-        let manager = SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_empty_accomplishments"));
+        let manager =
+            SessionAccomplishmentsManager::new(PathBuf::from("/tmp/test_empty_accomplishments"));
 
-        let result = manager.find_relevant_accomplishments(
-            "any message",
-            "session_1",
-            5,
-        );
+        let result = manager.find_relevant_accomplishments("any message", "session_1", 5);
 
         // Should return empty string when no sessions exist
         assert!(result.is_empty());

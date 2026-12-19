@@ -42,7 +42,12 @@ impl ToolExecutionSummary {
     }
 
     /// Generate a brief summary from tool name and result
-    pub fn from_tool_result(tool_name: &str, output_preview: &str, success: bool, duration_ms: u64) -> Self {
+    pub fn from_tool_result(
+        tool_name: &str,
+        output_preview: &str,
+        success: bool,
+        duration_ms: u64,
+    ) -> Self {
         let summary = Self::generate_summary(tool_name, output_preview, success);
         Self::new(tool_name.to_string(), summary, success, duration_ms)
     }
@@ -97,7 +102,11 @@ impl ToolExecutionSummary {
                 // Extract counts from summary if present
                 if output.contains("files") || output.contains("directories") {
                     // Extract the summary line
-                    output.lines().last().map(|l| l.trim().to_string()).unwrap_or_else(|| "Listed directory".to_string())
+                    output
+                        .lines()
+                        .last()
+                        .map(|l| l.trim().to_string())
+                        .unwrap_or_else(|| "Listed directory".to_string())
                 } else {
                     "Listed directory".to_string()
                 }
@@ -105,7 +114,11 @@ impl ToolExecutionSummary {
             "grep" | "search" => {
                 // Show match count
                 if output.contains("matches") || output.contains("match") {
-                    output.lines().next().map(|l| l.trim().to_string()).unwrap_or_else(|| "Found matches".to_string())
+                    output
+                        .lines()
+                        .next()
+                        .map(|l| l.trim().to_string())
+                        .unwrap_or_else(|| "Found matches".to_string())
                 } else {
                     let lines = output.lines().count();
                     format!("{} matches", lines)
@@ -166,7 +179,7 @@ impl AgentTurnSummary {
     ) -> Self {
         let accomplishment = Self::generate_accomplishment(&tool_summaries, success);
         let affected_resources = Self::extract_resources(&tool_summaries);
-        
+
         Self {
             session_id,
             turn_id,
@@ -208,13 +221,19 @@ impl AgentTurnSummary {
                     "Action failed".to_string()
                 }
             } else {
-                let tool_names: Vec<_> = summaries.iter()
-                    .map(|s| s.tool_name.as_str())
+                let tool_names: Vec<_> = summaries.iter().map(|s| s.tool_name.as_str()).collect();
+                let unique_tools: Vec<_> = tool_names
+                    .into_iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .into_iter()
                     .collect();
-                let unique_tools: Vec<_> = tool_names.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect();
-                
+
                 if successful_count == total_count {
-                    format!("Completed {} actions ({})", total_count, unique_tools.join(", "))
+                    format!(
+                        "Completed {} actions ({})",
+                        total_count,
+                        unique_tools.join(", ")
+                    )
                 } else {
                     format!("Partial: {}/{} succeeded", successful_count, total_count)
                 }
@@ -229,23 +248,35 @@ impl AgentTurnSummary {
 
         for summary in summaries {
             let text = &summary.summary;
-            
+
             // Look for file paths (simple heuristic: contains / or ends with common extensions)
             for part in text.split_whitespace() {
                 if part.starts_with('/') || part.starts_with("./") || part.starts_with("../") {
-                    let normalized = part.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '.' && c != '_' && c != '-');
+                    let normalized = part.trim_end_matches(|c: char| {
+                        !c.is_alphanumeric() && c != '/' && c != '.' && c != '_' && c != '-'
+                    });
                     if !normalized.is_empty() && !seen.contains(normalized) {
                         seen.insert(normalized.to_string());
                         resources.push(normalized.to_string());
                     }
                 }
                 // Check for common file extensions
-                if part.ends_with(".rs") || part.ends_with(".js") || part.ends_with(".ts") 
-                    || part.ends_with(".json") || part.ends_with(".md") || part.ends_with(".txt")
-                    || part.ends_with(".yaml") || part.ends_with(".yml") || part.ends_with(".toml")
-                    || part.ends_with(".html") || part.ends_with(".css") || part.ends_with(".py")
+                if part.ends_with(".rs")
+                    || part.ends_with(".js")
+                    || part.ends_with(".ts")
+                    || part.ends_with(".json")
+                    || part.ends_with(".md")
+                    || part.ends_with(".txt")
+                    || part.ends_with(".yaml")
+                    || part.ends_with(".yml")
+                    || part.ends_with(".toml")
+                    || part.ends_with(".html")
+                    || part.ends_with(".css")
+                    || part.ends_with(".py")
                 {
-                    let normalized = part.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '.' && c != '_' && c != '-');
+                    let normalized = part.trim_end_matches(|c: char| {
+                        !c.is_alphanumeric() && c != '/' && c != '.' && c != '_' && c != '-'
+                    });
                     if !normalized.is_empty() && !seen.contains(normalized) {
                         seen.insert(normalized.to_string());
                         resources.push(normalized.to_string());
@@ -261,21 +292,42 @@ impl AgentTurnSummary {
     #[allow(dead_code)]
     pub fn to_display_string(&self) -> String {
         let mut lines = Vec::new();
-        
+
         lines.push("📋 Turn Summary".to_string());
-        lines.push(format!("├─ Actions: {} tool{}", self.tool_count, if self.tool_count == 1 { "" } else { "s" }));
-        
+        lines.push(format!(
+            "├─ Actions: {} tool{}",
+            self.tool_count,
+            if self.tool_count == 1 { "" } else { "s" }
+        ));
+
         for (i, tool) in self.tool_summaries.iter().enumerate() {
-            let prefix = if i == self.tool_summaries.len() - 1 { "└─" } else { "│  ├─" };
-            lines.push(format!("{} {}: {} [{}ms]", prefix, tool.tool_name, tool.summary, tool.duration_ms));
+            let prefix = if i == self.tool_summaries.len() - 1 {
+                "└─"
+            } else {
+                "│  ├─"
+            };
+            lines.push(format!(
+                "{} {}: {} [{}ms]",
+                prefix, tool.tool_name, tool.summary, tool.duration_ms
+            ));
         }
-        
-        lines.push(format!("├─ Result: {}", if self.success { "✓ Success" } else { "✗ Failed" }));
-        
+
+        lines.push(format!(
+            "├─ Result: {}",
+            if self.success {
+                "✓ Success"
+            } else {
+                "✗ Failed"
+            }
+        ));
+
         if !self.affected_resources.is_empty() {
-            lines.push(format!("└─ Resources: {}", self.affected_resources.join(", ")));
+            lines.push(format!(
+                "└─ Resources: {}",
+                self.affected_resources.join(", ")
+            ));
         }
-        
+
         lines.join("\n")
     }
 }
@@ -317,7 +369,7 @@ mod tests {
             true,
             150,
         );
-        
+
         assert_eq!(summary.tool_name, "read_file");
         assert!(summary.success);
         assert_eq!(summary.duration_ms, 150);
@@ -325,23 +377,22 @@ mod tests {
 
     #[test]
     fn test_tool_execution_summary_failed() {
-        let summary = ToolExecutionSummary::from_tool_result(
-            "exec",
-            "Permission denied",
-            false,
-            50,
-        );
-        
+        let summary =
+            ToolExecutionSummary::from_tool_result("exec", "Permission denied", false, 50);
+
         assert!(!summary.success);
         assert_eq!(summary.summary, "Failed");
     }
 
     #[test]
     fn test_turn_summary_single_tool() {
-        let tool_summaries = vec![
-            ToolExecutionSummary::from_tool_result("read_file", "142 lines of content", true, 100),
-        ];
-        
+        let tool_summaries = vec![ToolExecutionSummary::from_tool_result(
+            "read_file",
+            "142 lines of content",
+            true,
+            100,
+        )];
+
         let summary = AgentTurnSummary::new(
             "test-session".to_string(),
             "turn-1".to_string(),
@@ -350,7 +401,7 @@ mod tests {
             true,
             100,
         );
-        
+
         assert_eq!(summary.tool_count, 1);
         assert!(summary.success);
         assert!(summary.accomplishment.contains("Read"));
@@ -363,7 +414,7 @@ mod tests {
             ToolExecutionSummary::from_tool_result("exec", "npm install completed", true, 2000),
             ToolExecutionSummary::from_tool_result("grep", "5 matches found", true, 100),
         ];
-        
+
         let summary = AgentTurnSummary::new(
             "test-session".to_string(),
             "turn-1".to_string(),
@@ -372,7 +423,7 @@ mod tests {
             true,
             2150,
         );
-        
+
         assert_eq!(summary.tool_count, 3);
         assert!(summary.success);
         assert!(summary.accomplishment.contains("3 actions"));
@@ -381,10 +432,20 @@ mod tests {
     #[test]
     fn test_turn_summary_extracts_resources() {
         let tool_summaries = vec![
-            ToolExecutionSummary::from_tool_result("read_file", "/path/to/package.json content", true, 50),
-            ToolExecutionSummary::from_tool_result("exec", "Installing dependencies...", true, 2000),
+            ToolExecutionSummary::from_tool_result(
+                "read_file",
+                "/path/to/package.json content",
+                true,
+                50,
+            ),
+            ToolExecutionSummary::from_tool_result(
+                "exec",
+                "Installing dependencies...",
+                true,
+                2000,
+            ),
         ];
-        
+
         let summary = AgentTurnSummary::new(
             "test-session".to_string(),
             "turn-1".to_string(),
@@ -393,9 +454,12 @@ mod tests {
             true,
             2050,
         );
-        
+
         assert!(!summary.affected_resources.is_empty());
-        assert!(summary.affected_resources.iter().any(|r| r.contains("package.json")));
+        assert!(summary
+            .affected_resources
+            .iter()
+            .any(|r| r.contains("package.json")));
     }
 
     #[test]
@@ -408,7 +472,7 @@ mod tests {
             true,
             100,
         );
-        
+
         assert_eq!(summary.tool_count, 0);
         assert!(summary.accomplishment.contains("Provided a response"));
     }
@@ -416,18 +480,22 @@ mod tests {
     #[test]
     fn test_generate_turn_summary() {
         let tool_executions = vec![
-            ("read_file".to_string(), "file.rs content".to_string(), true, 100u64),
-            ("grep".to_string(), "Found 3 matches".to_string(), true, 50u64),
+            (
+                "read_file".to_string(),
+                "file.rs content".to_string(),
+                true,
+                100u64,
+            ),
+            (
+                "grep".to_string(),
+                "Found 3 matches".to_string(),
+                true,
+                50u64,
+            ),
         ];
-        
-        let summary = generate_turn_summary(
-            "session-1",
-            "turn-1",
-            &tool_executions,
-            true,
-            150,
-        );
-        
+
+        let summary = generate_turn_summary("session-1", "turn-1", &tool_executions, true, 150);
+
         assert_eq!(summary.session_id, "session-1");
         assert_eq!(summary.turn_id, "turn-1");
         assert_eq!(summary.tool_count, 2);
@@ -436,10 +504,13 @@ mod tests {
 
     #[test]
     fn test_display_string() {
-        let tool_summaries = vec![
-            ToolExecutionSummary::from_tool_result("read_file", "100 lines", true, 100),
-        ];
-        
+        let tool_summaries = vec![ToolExecutionSummary::from_tool_result(
+            "read_file",
+            "100 lines",
+            true,
+            100,
+        )];
+
         let summary = AgentTurnSummary::new(
             "test".to_string(),
             "turn-1".to_string(),
@@ -448,7 +519,7 @@ mod tests {
             true,
             100,
         );
-        
+
         let display = summary.to_display_string();
         assert!(display.contains("📋 Turn Summary"));
         assert!(display.contains("read_file"));

@@ -1,0 +1,24 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+log_step "uninstall_callback 开始"
+
+install_log "停止 TinyClaw 服务..."
+
+pkill -f "tiny_claw" 2>/dev/null || true
+rm -f "${PID_FILE}"
+
+if [ "${wizard_delete_data}" = "true" ]; then
+    install_log "删除所有用户数据..."
+    if [ -d "${TRIM_PKGVAR}" ]; then
+        rm -rf "${TRIM_PKGVAR:?}"/*
+        rm -rf "${TRIM_PKGVAR:?}"/.[!.]*
+        install_log "数据目录已清空: ${TRIM_PKGVAR}"
+    fi
+else
+    install_log "保留用户数据"
+fi
+
+install_log "uninstall_callback 完成"
+exit 0

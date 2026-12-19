@@ -2234,6 +2234,112 @@
             font-size: 12px;
             margin-top: 8px;
         }
+
+        /* ===== Sidebar layout (v2) ===== */
+        body { overflow: hidden; }
+        .app-shell { display: flex; height: 100vh; position: relative; }
+        .sidebar {
+            width: 230px;
+            min-width: 230px;
+            height: 100vh;
+            overflow-y: auto;
+            background: rgba(10, 15, 35, 0.85);
+            border-right: 1px solid rgba(0, 217, 255, 0.2);
+            padding: 16px 0;
+            backdrop-filter: blur(12px);
+            transition: width .2s ease, min-width .2s ease, transform .2s ease;
+            z-index: 30;
+        }
+        .nav-item .icon { display: none; font-size: 17px; line-height: 1; flex: 0 0 auto; }
+        .sidebar-toggle {
+            display: none;
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 50;
+            width: 40px;
+            height: 40px;
+            border: 1px solid rgba(0,217,255,.35);
+            border-radius: 8px;
+            background: rgba(10,15,35,.9);
+            color: #00d9ff;
+            font-size: 20px;
+            cursor: pointer;
+            align-items: center;
+            justify-content: center;
+        }
+        .sidebar-brand {
+            padding: 6px 20px 18px;
+            font-size: 18px;
+            font-weight: 700;
+            color: #00d9ff;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            margin-bottom: 10px;
+        }
+        .sidebar-brand small { display: block; color: #888; font-size: 11px; font-weight: normal; margin-top: 4px; }
+        .nav-group { margin-bottom: 14px; }
+        .nav-group-title {
+            padding: 6px 20px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #667;
+        }
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 20px;
+            cursor: pointer;
+            color: #b9c4d4;
+            font-size: 13px;
+            border-left: 3px solid transparent;
+            transition: background .15s, color .15s;
+            white-space: nowrap;
+        }
+        .nav-item:hover { background: rgba(0, 217, 255, 0.08); color: #e6f7ff; }
+        .nav-item.active {
+            background: rgba(0, 217, 255, 0.14);
+            color: #00d9ff;
+            border-left-color: #00d9ff;
+            font-weight: 600;
+        }
+        .main-content {
+            flex: 1;
+            height: 100vh;
+            overflow-y: auto;
+            padding: 20px 28px 60px;
+            min-width: 0;
+        }
+        .main-content .container { max-width: none; padding: 0; margin: 0; }
+        .panel { display: none; }
+        .panel.active { display: block; animation: fadeIn .2s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+        .panel-header { margin-bottom: 18px; }
+        .panel-header h1 { font-size: 24px; }
+        /* Desktop collapsed: icon-only rail, text hidden (icons shown) */
+        .sidebar.collapsed { width: 60px; min-width: 60px; }
+        .sidebar.collapsed .sidebar-brand,
+        .sidebar.collapsed .nav-group-title,
+        .sidebar.collapsed .nav-item .label { display: none; }
+        .sidebar.collapsed .nav-item .icon { display: inline; }
+        .sidebar.collapsed .nav-item { justify-content: center; padding: 10px 0; }
+        /* Mobile: sidebar becomes an off-canvas drawer, hidden by default */
+        @media (max-width: 720px) {
+            .sidebar {
+                position: absolute;
+                top: 0; left: 0;
+                width: 230px; min-width: 230px;
+                transform: translateX(-100%);
+                box-shadow: 4px 0 20px rgba(0,0,0,.4);
+                padding-top: 60px;
+            }
+            .sidebar.mobile-open { transform: translateX(0); }
+            .sidebar .nav-item .icon { display: inline; }
+            .sidebar-toggle { display: flex; }
+            .main-content { padding: 56px 14px 60px; }
+        }
+
     </style>
     <!-- Markdown + Code Highlighting -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
@@ -2582,7 +2688,60 @@
     </style>
 </head>
 <body>
-    <div class="container">
+    <div class="app-shell">
+        <button id="sidebarToggle" class="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏">☰</button>
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand">🔧 TinyClaw<small>管理控制台</small></div>
+            <div class="nav-group">
+                <div class="nav-group-title">📊 总览</div>
+                <div class="nav-item" data-target="system" onclick="showPanel('system')"><span class="icon">🖥️</span><span class="label">系统状态</span></div>
+                <div class="nav-item" data-target="memory" onclick="showPanel('memory')"><span class="icon">🧠</span><span class="label">内存使用</span></div>
+                <div class="nav-item" data-target="gateway" onclick="showPanel('gateway')"><span class="icon">⚙️</span><span class="label">网关配置</span></div>
+                <div class="nav-item" data-target="perfmon" onclick="showPanel('perfmon')"><span class="icon">📈</span><span class="label">性能监控</span></div>
+                <div class="nav-item" data-target="history" onclick="showPanel('history')"><span class="icon">📜</span><span class="label">Agent 执行历史</span></div>
+            </div>
+            <div class="nav-group">
+                <div class="nav-group-title">💬 对话</div>
+                <div class="nav-item" data-target="chat" onclick="showPanel('chat')"><span class="icon">💬</span><span class="label">AI 对话</span></div>
+            </div>
+            <div class="nav-group">
+                <div class="nav-group-title">📋 会话</div>
+                <div class="nav-item" data-target="sessions" onclick="showPanel('sessions')"><span class="icon">🗂️</span><span class="label">会话管理</span></div>
+                <div class="nav-item" data-target="notes" onclick="showPanel('notes')"><span class="icon">📝</span><span class="label">会话笔记</span></div>
+                <div class="nav-item" data-target="turnsummary" onclick="showPanel('turnsummary')"><span class="icon">📊</span><span class="label">Turn 总结</span></div>
+                <div class="nav-item" data-target="accomplish" onclick="showPanel('accomplish')"><span class="icon">🏆</span><span class="label">Session 成果</span></div>
+                <div class="nav-item" data-target="convsummary" onclick="showPanel('convsummary')"><span class="icon">📄</span><span class="label">会话摘要</span></div>
+                <div class="nav-item" data-target="summaryhist" onclick="showPanel('summaryhist')"><span class="icon">🕓</span><span class="label">摘要历史</span></div>
+                <div class="nav-item" data-target="sumconfig" onclick="showPanel('sumconfig')"><span class="icon">🔧</span><span class="label">摘要配置</span></div>
+            </div>
+            <div class="nav-group">
+                <div class="nav-group-title">🛠️ 工具与配置</div>
+                <div class="nav-item" data-target="tools" onclick="showPanel('tools')"><span class="icon">🔨</span><span class="label">可用工具</span></div>
+                <div class="nav-item" data-target="skillmgr" onclick="showPanel('skillmgr')"><span class="icon">🧩</span><span class="label">技能管理</span></div>
+                <div class="nav-item" data-target="skilltrack" onclick="showPanel('skilltrack')"><span class="icon">📉</span><span class="label">技能效果追踪</span></div>
+                <div class="nav-item" data-target="scheduled" onclick="showPanel('scheduled')"><span class="icon">⏰</span><span class="label">定时任务</span></div>
+                <div class="nav-item" data-target="configedit" onclick="showPanel('configedit')"><span class="icon">📝</span><span class="label">配置编辑器</span></div>
+                <div class="nav-item" data-target="provider" onclick="showPanel('provider')"><span class="icon">🤖</span><span class="label">模型 / Provider</span></div>
+                <div class="nav-item" data-target="imchannels" onclick="showPanel('imchannels')"><span class="icon">📡</span><span class="label">IM 通道配置</span></div>
+            </div>
+            <div class="nav-group">
+                <div class="nav-group-title">📈 洞察与分析</div>
+                <div class="nav-item" data-target="ctxhealth" onclick="showPanel('ctxhealth')"><span class="icon">❤️</span><span class="label">上下文健康</span></div>
+                <div class="nav-item" data-target="perfinsights" onclick="showPanel('perfinsights')"><span class="icon">🔍</span><span class="label">性能洞察</span></div>
+                <div class="nav-item" data-target="feedback" onclick="showPanel('feedback')"><span class="icon">⭐</span><span class="label">反馈趋势</span></div>
+                <div class="nav-item" data-target="selfeval" onclick="showPanel('selfeval')"><span class="icon">🤖</span><span class="label">Agent 自我评估</span></div>
+                <div class="nav-item" data-target="sessionquality" onclick="showPanel('sessionquality')"><span class="icon">🎯</span><span class="label">会话质量分析</span></div>
+                <div class="nav-item" data-target="execstats" onclick="showPanel('execstats')"><span class="icon">📊</span><span class="label">执行统计</span></div>
+                <div class="nav-item" data-target="toolperf" onclick="showPanel('toolperf')"><span class="icon">⚡</span><span class="label">工具性能分析</span></div>
+                <div class="nav-item" data-target="skillrecs" onclick="showPanel('skillrecs')"><span class="icon">💡</span><span class="label">技能推荐</span></div>
+                <div class="nav-item" data-target="safety" onclick="showPanel('safety')"><span class="icon">🛡️</span><span class="label">执行安全</span></div>
+                <div class="nav-item" data-target="alerts" onclick="showPanel('alerts')"><span class="icon">🔔</span><span class="label">主动提醒</span></div>
+                <div class="nav-item" data-target="events" onclick="showPanel('events')"><span class="icon">🌊</span><span class="label">实时事件流</span></div>
+            </div>
+        </aside>
+        <main class="main-content">
+            <div class="container">
+
         <header>
             <div>
                 <h1>🔧 TinyClaw 管理界面</h1>
@@ -2596,678 +2755,1029 @@
             </div>
         </header>
         
-        <div class="grid">
-            <div class="card">
-                <h2>📊 系统状态</h2>
-                <div class="stat">
-                    <span class="stat-label">状态</span>
-                    <span class="stat-value status-ok" id="status">运行中</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">运行时间</span>
-                    <span class="stat-value" id="uptime">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">会话数</span>
-                    <span class="stat-value" id="sessions">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">当前模型</span>
-                    <span class="stat-value" id="model">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">请求总数</span>
-                    <span class="stat-value" id="requestsTotal">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">请求/分钟</span>
-                    <span class="stat-value" id="requestsPerMin">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">消息总数</span>
-                    <span class="stat-value" id="messagesTotal">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">WS 连接</span>
-                    <span class="stat-value" id="wsConnections">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">平均响应</span>
-                    <span class="stat-value" id="avgResponseMs">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">错误总数</span>
-                    <span class="stat-value" id="errorsTotal">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">AI 熔断状态</span>
-                    <span class="stat-value" id="circuitBreakerState">-</span>
-                </div>
-            </div>
-            
-            <div class="card">
-                <h2>💾 内存使用</h2>
-                <div class="stat">
-                    <span class="stat-label">RSS 内存</span>
-                    <span class="stat-value" id="memoryRss">-</span>
-                </div>
-                <div class="memory-meter">
-                    <div class="memory-bar" id="memoryBar" style="width: 0%"></div>
-                </div>
-                <div class="chart-container">
-                    <canvas id="memoryChart" class="chart-canvas"></canvas>
-                </div>
-            </div>
-            
-            <div class="card">
-                <h2>⚙️ 网关配置</h2>
-                <div class="stat">
-                    <span class="stat-label">绑定地址</span>
-                    <span class="stat-value" id="bindAddress">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">调试模式</span>
-                    <span class="stat-value" id="verbose">-</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">Exec 工具</span>
-                    <span class="stat-value" id="execEnabled">-</span>
-                </div>
-            </div>
-        </div>
-        
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📋 会话管理</h2>
-            <div style="margin-bottom: 10px;">
-                <button class="btn" onclick="showCreateSessionModal()">➕ 新建会话</button>
-            </div>
-            <div class="search-box">
-                <input type="text" class="search-input" id="sessionSearch" placeholder="搜索会话..." oninput="filterSessions()">
-            </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th onclick="sortSessions('id')" style="cursor:pointer;">ID <span class="sort-icon">↕</span></th>
-                        <th onclick="sortSessions('label')" style="cursor:pointer;">标签 <span class="sort-icon">↕</span></th>
-                        <th onclick="sortSessions('kind')" style="cursor:pointer;">类型 <span class="sort-icon">↕</span></th>
-                        <th onclick="sortSessions('messageCount')" style="cursor:pointer;">消息 <span class="sort-icon">↕</span></th>
-                        <th onclick="sortSessions('duration')" style="cursor:pointer;">时长 <span class="sort-icon">↕</span></th>
-                        <th onclick="sortSessions('lastActive')" style="cursor:pointer;">最后活跃 <span class="sort-icon">↕</span></th>
-                        <th>操作</th>
-                    </tr>
-                </thead>
-                <tbody id="sessionList">
-                    <tr><td colspan="6">加载中...</td></tr>
-                </tbody>
-            </table>
-            <div id="sessionDetails" class="session-details">
-                <h3 style="color: #00d9ff; margin-bottom: 10px;">会话消息</h3>
-                <div class="messages-panel" id="messagesPanel">
-                    选择一个会话查看消息
-                </div>
-            </div>
-        </div>
-        
-        <!-- Session Notes Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📝 会话笔记 <span class="tool-count-badge" id="notesCount">-</span></h2>
-            <div style="margin-bottom: 15px; display: flex; align-items: center; gap: 10px;">
-                <label style="color: #888; font-size: 13px;">会话:
-                    <select id="notesSessionSelect" onchange="loadSessionNotes(this.value)" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-left: 5px;">
-                        <option value="">-- 选择会话 --</option>
-                    </select>
-                </label>
-                <button class="btn" onclick="showAddNoteModal()">➕ 添加笔记</button>
-                <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="refreshNotesSessionList()">🔄 刷新会话列表</button>
-            </div>
-            <div class="notes-panel" id="notesPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">选择会话查看笔记</div>
-            </div>
-        </div>
-        
-        <!-- Skill Recommendations Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>💡 技能推荐 <span class="tool-count-badge" id="recsCount">-</span></h2>
-            <div style="margin-bottom: 15px; display: flex; align-items: center; gap: 10px;">
-                <label style="color: #888; font-size: 13px;">会话:
-                    <select id="recsSessionSelect" onchange="loadSkillRecommendations(this.value)" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-left: 5px;">
-                        <option value="">-- 选择会话 --</option>
-                    </select>
-                </label>
-                <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="refreshRecsSessionList()">🔄 刷新会话列表</button>
-            </div>
-            <div class="skill-recs-panel" id="recsPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">选择会话查看推荐技能</div>
-            </div>
-        </div>
-
-        <!-- Execution Safety Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🛡️ 执行安全 <span id="safetyEnabledBadge" class="tool-count-badge" style="background: #22c55e;">已启用</span></h2>
-            <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <button class="btn" onclick="loadSafetyPanel()">🔄 刷新</button>
-                <button class="btn btn-secondary" onclick="showSafetyConfigModal()">⚙️ 配置</button>
-            </div>
-            <div class="safety-stats-grid" id="safetyStatsGrid">
-                <div class="safety-stat-card">
-                    <div class="safety-stat-value" id="safetyTotalEvents">-</div>
-                    <div class="safety-stat-label">安全事件</div>
-                </div>
-                <div class="safety-stat-card">
-                    <div class="safety-stat-value" id="safetyTotalWarnings">-</div>
-                    <div class="safety-stat-label">警告次数</div>
-                </div>
-                <div class="safety-stat-card">
-                    <div class="safety-stat-value" id="safetyTotalHalts">-</div>
-                    <div class="safety-stat-label">停止次数</div>
-                </div>
-                <div class="safety-stat-card">
-                    <div class="safety-stat-value" id="safetyActiveSessions">-</div>
-                    <div class="safety-stat-label">监控中会话</div>
-                </div>
-            </div>
-            <div style="margin-top: 15px;">
-                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
-                    <span style="color: #888; font-size: 13px;">当前配置:</span>
-                    <span id="safetyConfigSummary" style="color: #e2e8f0; font-size: 13px;">加载中...</span>
-                </div>
-                <div id="safetySessionsList" style="max-height: 200px; overflow-y: auto;">
-                    <div style="color: #888; padding: 10px; text-align: center;">选择会话查看安全状态</div>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Context Health Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🧠 上下文健康 <span id="ctxHealthBadge" class="tool-count-badge" style="background: #22c55e;">🟢 健康</span></h2>
-            <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <select id="ctxHealthSessionSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; max-width: 200px;" onchange="loadContextHealth()">
-                    <option value="">— 全局 —</option>
-                </select>
-                <button class="btn" onclick="loadContextHealth()">🔄 刷新</button>
-                <button class="btn btn-secondary" onclick="resetContextHealth()">🗑️ 重置统计</button>
-            </div>
-            <div id="ctxHealthContent">
-                <div class="ctx-health-no-data">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Performance Insights Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📊 性能洞察 <span class="tool-count-badge" id="perfInsightsCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">分析 Agent 执行效率、质量趋势、工具使用模式，生成可操作的改进建议</p>
-            <div style="margin-bottom: 15px;">
-                <button class="btn" onclick="loadPerformanceInsights()">🔄 刷新</button>
-            </div>
-            <div id="perfInsightsContent">
-                <div class="perf-no-data">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Feedback Trend Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📈 反馈趋势 <span class="tool-count-badge" id="feedbackTrendBadge">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">分析用户反馈趋势，识别问题模式，帮助 Agent 持续改进</p>
-            <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <select id="feedbackTrendSessionSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; max-width: 200px;" onchange="loadFeedbackTrend()">
-                    <option value="">— 全局 —</option>
-                </select>
-                <button class="btn" onclick="loadFeedbackTrend()">🔄 刷新</button>
-            </div>
-            <div id="feedbackTrendContent">
-                <div class="feedback-trend-loading">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Proactive Alerts Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🔔 主动提醒 <span class="tool-count-badge" id="alertsCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">Agent 主动推送的重要事件提醒，帮助你及时了解关键状态变化</p>
-            <div class="alerts-filters">
-                <select id="alertsSeverityFilter" class="alerts-filter-select" onchange="loadAlerts()">
-                    <option value="">全部严重级别</option>
-                    <option value="info">🔵 Info</option>
-                    <option value="warning">🟡 Warning</option>
-                    <option value="critical">🔴 Critical</option>
-                    <option value="emergency">🛑 Emergency</option>
-                </select>
-                <select id="alertsCategoryFilter" class="alerts-filter-select" onchange="loadAlerts()">
-                    <option value="">全部分类</option>
-                    <option value="context_health">Context Health</option>
-                    <option value="feedback_trend">Feedback Trend</option>
-                    <option value="safety">Safety</option>
-                    <option value="quality">Quality</option>
-                    <option value="general">General</option>
-                </select>
-                <label style="color: #888; font-size: 12px; display: flex; align-items: center; gap: 5px;">
-                    <input type="checkbox" id="alertsIncludeAcked" onchange="loadAlerts()">
-                    显示已确认
-                </label>
-            </div>
-            <div style="margin-bottom: 15px; display: flex; gap: 10px;">
-                <button class="btn" onclick="loadAlerts()">🔄 刷新</button>
-                <button class="btn btn-secondary" onclick="clearAlerts()">🗑️ 清空</button>
-                <button class="btn" onclick="showAlertRules()">⚙️ 提醒规则</button>
-            </div>
-            <div class="alerts-list" id="alertsContent">
-                <div class="alerts-empty">暂无提醒数据。Agent 会在重要事件发生时自动推送提醒。</div>
-            </div>
-            <div class="alerts-rules-section" id="alertsRulesSection" style="display: none;">
-                <div class="alerts-rules-title">提醒规则配置</div>
-                <div class="alerts-rules-grid" id="alertsRulesContent">
-                </div>
-            </div>
-        </div>
-
-        <!-- Turn Summary Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📋 Turn 总结 <span class="tool-count-badge" id="turnSummaryCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">查看 Agent 每次执行的简洁总结，了解工具调用情况和完成状态</p>
-            <div style="margin-bottom: 15px;">
-                <button class="btn btn-secondary" onclick="clearTurnSummaries()">🗑️ 清空</button>
-                <button class="btn" onclick="renderTurnSummaries()">🔄 刷新</button>
-            </div>
-            <div id="turnSummaryContent">
-                <div class="turn-summary-no-data">暂无 Turn 总结数据。开始与 Agent 对话以收集数据。</div>
-            </div>
-        </div>
-
-        <!-- Session Accomplishments Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🏆 Session 成果 <span class="tool-count-badge" id="accomplishmentsCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪会话中的工作成果，包括文件修改、任务完成、问题修复等</p>
-            <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <select id="accomplishmentsSession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; min-width: 150px;" onchange="loadAccomplishments()">
-                    <option value="">选择会话</option>
-                </select>
-                <button class="btn" onclick="loadAccomplishments()">🔄 刷新</button>
-            </div>
-            <div id="accomplishmentsContent">
-                <div class="accomplishments-no-data">选择会话以查看成果数据。</div>
-            </div>
-        </div>
-
-        <!-- Agent Tools Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🛠️ 可用工具 <span class="tool-count-badge" id="toolCount">-</span></h2>
-            <div class="tools-panel" id="toolsPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-        
-        <!-- Skills Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🎯 技能管理 <span class="tool-count-badge" id="skillCount">-</span></h2>
-            <div style="margin-bottom: 15px;">
-                <button class="btn" onclick="showCreateSkillModal()">➕ 创建技能</button>
-            </div>
-            <div class="skills-panel" id="skillsPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Skill Tracker Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🎯 技能效果追踪 <span class="tool-count-badge" id="skillTrackerCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪技能激活频率、成功率、协作效果，优化技能使用策略</p>
-            <div style="margin-bottom: 15px;">
-                <button class="btn" onclick="loadSkillTracker()">🔄 刷新</button>
-            </div>
-            <div id="skillTrackerContent">
-                <div class="skill-tracker-no-data">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Scheduled Tasks Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>⏰ 定时任务 <span class="tool-count-badge" id="scheduledCount">-</span></h2>
-            <div style="margin-bottom: 15px;">
-                <button class="btn" onclick="showCreateScheduledModal()">➕ 创建任务</button>
-                <button class="btn btn-secondary" onclick="refreshScheduledTasks()">🔄 刷新</button>
-            </div>
-            <div class="scheduled-panel" id="scheduledPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-        
-        <!-- Turn History Statistics Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📈 执行统计 <span id="statsPeriodLabel" style="font-size: 14px; color: #888; font-weight: normal;"></span></h2>
-            <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <select id="statsPeriodSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px;" onchange="loadTurnStats()">
-                    <option value="hourly">按小时</option>
-                    <option value="daily" selected>按天</option>
-                    <option value="weekly">按周</option>
-                </select>
-                <select id="statsLimitSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px;" onchange="loadTurnStats()">
-                    <option value="24">最近 24 小时/天</option>
-                    <option value="7" selected>最近 7 小时/天</option>
-                    <option value="14">最近 14 小时/天</option>
-                    <option value="30">最近 30 小时/天</option>
-                </select>
-                <button class="btn btn-secondary" onclick="loadTurnStats()">🔄 刷新</button>
-            </div>
-            
-            <!-- Summary Cards -->
-            <div id="turnStatsCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
-                <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">总执行次数</div>
-                    <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="statTotalTurns">-</div>
-                </div>
-                <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具成功率</div>
-                    <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="statToolSuccess">-</div>
-                </div>
-                <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均耗时</div>
-                    <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="statAvgDuration">-</div>
-                </div>
-                <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具执行数</div>
-                    <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="statTotalTools">-</div>
-                </div>
-            </div>
-            
-            <!-- Bar Chart -->
-            <div style="margin-bottom: 20px;">
-                <h3 style="color: #00d9ff; font-size: 13px; margin-bottom: 10px;">📊 执行量趋势</h3>
-                <div id="turnStatsChart" style="height: 120px; display: flex; align-items: flex-end; gap: 4px; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 6px; overflow-x: auto;">
-                    <div style="color: #666; text-align: center; width: 100%; font-size: 12px;">加载中...</div>
-                </div>
-            </div>
-            
-            <!-- Tool Usage Distribution -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-                <div>
-                    <h3 style="color: #00d9ff; font-size: 13px; margin-bottom: 10px;">🔧 工具使用排行</h3>
-                    <div id="toolUsageList" style="max-height: 200px; overflow-y: auto;">
-                        <div style="color: #666; font-size: 12px; text-align: center; padding: 20px;">加载中...</div>
+            <div class="panel" id="view-system" data-view="system">
+                <div class="card" id="panel-system" data-panel="system">
+                    <h2>📊 系统状态</h2>
+                    <div class="stat">
+                        <span class="stat-label">状态</span>
+                        <span class="stat-value status-ok" id="status">运行中</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">运行时间</span>
+                        <span class="stat-value" id="uptime">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">会话数</span>
+                        <span class="stat-value" id="sessions">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">当前模型</span>
+                        <span class="stat-value" id="model">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">请求总数</span>
+                        <span class="stat-value" id="requestsTotal">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">请求/分钟</span>
+                        <span class="stat-value" id="requestsPerMin">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">消息总数</span>
+                        <span class="stat-value" id="messagesTotal">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">WS 连接</span>
+                        <span class="stat-value" id="wsConnections">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">平均响应</span>
+                        <span class="stat-value" id="avgResponseMs">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">错误总数</span>
+                        <span class="stat-value" id="errorsTotal">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">AI 熔断状态</span>
+                        <span class="stat-value" id="circuitBreakerState">-</span>
                     </div>
                 </div>
-                <div>
-                    <h3 style="color: #00d9ff; font-size: 13px; margin-bottom: 10px;">💬 会话分布</h3>
-                    <div id="sessionDistribution" style="max-height: 200px; overflow-y: auto;">
-                        <div style="color: #666; font-size: 12px; text-align: center; padding: 20px;">加载中...</div>
+            
+            </div>
+            <div class="panel" id="view-memory" data-view="memory">
+                <div class="card" id="panel-memory" data-panel="memory">
+                    <h2>💾 内存使用</h2>
+                    <div class="stat">
+                        <span class="stat-label">RSS 内存</span>
+                        <span class="stat-value" id="memoryRss">-</span>
+                    </div>
+                    <div class="memory-meter">
+                        <div class="memory-bar" id="memoryBar" style="width: 0%"></div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="memoryChart" class="chart-canvas"></canvas>
+                    </div>
+                </div>
+            
+            </div>
+            <div class="panel" id="view-gateway" data-view="gateway">
+                <div class="card" id="panel-gateway" data-panel="gateway">
+                    <h2>⚙️ 网关配置</h2>
+                    <div class="stat">
+                        <span class="stat-label">绑定地址</span>
+                        <span class="stat-value" id="bindAddress">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">调试模式</span>
+                        <span class="stat-value" id="verbose">-</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Exec 工具</span>
+                        <span class="stat-value" id="execEnabled">-</span>
                     </div>
                 </div>
             </div>
-        </div>
         
-        <!-- Turn History Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📊 Agent 执行历史 <span class="tool-count-badge" id="turnCount">-</span></h2>
-            <div style="margin-bottom: 15px;">
-                <select id="turnHistorySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadTurnHistory()">
-                    <option value="">全部会话</option>
-                </select>
-                <button class="btn btn-secondary" onclick="loadTurnHistory()">🔄 刷新</button>
-                <button class="btn btn-secondary" onclick="exportTurnHistory()">📥 导出</button>
             </div>
-            <div class="turn-history-panel" id="turnHistoryPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Tool Performance Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🔧 工具性能分析 <span class="tool-count-badge" id="toolPerformanceCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪工具执行成功率、平均耗时，识别问题工具</p>
-            <div style="margin-bottom: 15px;">
-                <button class="btn btn-secondary" onclick="loadToolStats()">🔄 刷新</button>
-            </div>
-            
-            <!-- Summary Cards -->
-            <div id="toolStatsCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
-                <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">总执行次数</div>
-                    <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="toolStatTotalExec">-</div>
+            <div class="panel" id="view-sessions" data-view="sessions">
+            <div class="card full-width" id="panel-sessions" data-panel="sessions" style="margin-top: 20px;">
+                <h2>📋 会话管理</h2>
+                <div style="margin-bottom: 10px;">
+                    <button class="btn" onclick="showCreateSessionModal()">➕ 新建会话</button>
                 </div>
-                <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">整体成功率</div>
-                    <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="toolStatSuccessRate">-</div>
+                <div class="search-box">
+                    <input type="text" class="search-input" id="sessionSearch" placeholder="搜索会话..." oninput="filterSessions()">
                 </div>
-                <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均耗时</div>
-                    <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="toolStatAvgDuration">-</div>
-                </div>
-                <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具数量</div>
-                    <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="toolStatToolCount">-</div>
-                </div>
-            </div>
-            
-            <!-- Tool Performance Table -->
-            <div id="toolPerformanceTable" style="max-height: 400px; overflow-y: auto;">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Agent Self-Evaluation Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🎯 Agent 自我评估 <span class="tool-count-badge" id="evaluationsCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">Agent 自主评估每轮执行表现：任务成功率、工具选择、效率、响应质量</p>
-            <div style="margin-bottom: 15px;">
-                <select id="evaluationsSession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadEvaluationsForSession()">
-                    <option value="">全部会话</option>
-                </select>
-                <button class="btn btn-secondary" onclick="loadEvaluations()">🔄 刷新</button>
-            </div>
-
-            <!-- Evaluation Stats Cards -->
-            <div id="evalStatsCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
-                <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">评估次数</div>
-                    <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="evalStatTotal">-</div>
-                </div>
-                <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均得分</div>
-                    <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="evalStatAvgScore">-</div>
-                </div>
-                <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">优秀率</div>
-                    <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="evalStatExcellentRate">-</div>
-                </div>
-                <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">会话数</div>
-                    <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="evalStatSessionCount">-</div>
-                </div>
-            </div>
-
-            <!-- Evaluations List -->
-            <div id="evaluationsList" style="max-height: 500px; overflow-y: auto;">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Session Quality Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📊 会话质量分析 <span class="tool-count-badge" id="sessionQualityCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">分析会话整体质量：任务完成率、响应效率、工具成功率、问题检测</p>
-            <div style="margin-bottom: 15px;">
-                <select id="sessionQualitySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadSessionQuality()">
-                    <option value="">选择会话</option>
-                </select>
-                <button class="btn btn-secondary" onclick="loadSessionQualityList()">🔄 刷新</button>
-            </div>
-
-            <!-- Session Quality Stats Cards -->
-            <div id="sessionQualityCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
-                <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">质量评分</div>
-                    <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="sqScore">-</div>
-                </div>
-                <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">任务完成率</div>
-                    <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="sqTaskRate">-</div>
-                </div>
-                <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具成功率</div>
-                    <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="sqToolRate">-</div>
-                </div>
-                <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均响应</div>
-                    <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="sqAvgTime">-</div>
-                </div>
-            </div>
-
-            <!-- Rating -->
-            <div style="margin-bottom: 15px; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 8px;">
-                <span style="color: #888; font-size: 12px; margin-right: 10px;">评分:</span>
-                <span id="sqRating" style="font-size: 18px;">-</span>
-            </div>
-
-            <!-- Issues -->
-            <div id="sessionQualityIssues" style="margin-bottom: 15px;">
-                <div style="color: #888; font-size: 12px; margin-bottom: 8px;">检测到的问题:</div>
-                <div id="sqIssuesList" style="color: #666; font-size: 13px;">加载中...</div>
-            </div>
-
-            <!-- Suggestions -->
-            <div id="sessionQualitySuggestions">
-                <div style="color: #888; font-size: 12px; margin-bottom: 8px;">改进建议:</div>
-                <div id="sqSuggestionsList" style="color: #00ff88; font-size: 13px;">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Conversation Summary Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>💬 会话摘要 <span class="tool-count-badge" id="conversationTurnCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪对话状态：主题、决策、偏好、待解决问题</p>
-            <div style="margin-bottom: 15px;">
-                <select id="conversationSummarySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadConversationSummary()">
-                    <option value="main">main</option>
-                </select>
-                <button class="btn btn-secondary" onclick="loadConversationSummary()">🔄 刷新</button>
-            </div>
-            <div class="conversation-summary-panel" id="conversationSummaryPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">选择会话查看摘要...</div>
-            </div>
-        </div>
-
-        <!-- Summary History Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📜 摘要历史 <span class="tool-count-badge" id="summaryHistoryCount">-</span></h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">AI 上下文摘要记录，显示压缩率和提取的主题</p>
-            <div style="margin-bottom: 15px;">
-                <select id="summaryHistorySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;">
-                    <option value="">全部会话</option>
-                </select>
-                <button class="btn btn-secondary" onclick="loadSummaryHistory()">🔄 刷新</button>
-            </div>
-            <div class="summary-history-panel" id="summaryHistoryPanel">
-                <div class="summary-history-empty">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Summarizer Config Panel -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>⚙️ 摘要配置</h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">配置 AI 上下文摘要行为</p>
-            <div class="summarizer-config-panel" id="summarizerConfigPanel">
-                <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
-            </div>
-        </div>
-
-        <!-- Config Editor -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>⚡ 配置编辑器</h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 10px;">在线编辑配置，支持 JSON/YAML 格式切换。修改后将即时生效。</p>
-            <div class="config-editor">
-                <textarea class="config-textarea" id="configEditor" placeholder="加载配置..." spellcheck="false"></textarea>
-                <div class="config-actions">
-                    <button class="btn" onclick="saveConfig()">💾 保存配置</button>
-                    <button class="btn btn-secondary" onclick="reloadConfig()">🔄 重载配置</button>
-                    <button class="btn btn-secondary" onclick="validateConfig()" title="验证配置语法">✓ 验证</button>
-                    <button class="btn btn-secondary" onclick="resetConfig()" title="重置为默认配置">↺ 重置</button>
-                    <button class="btn btn-secondary" onclick="copyConfig()" title="复制到剪贴板">📋 复制</button>
-                    <div class="config-format-toggle">
-                        <label for="configFormat">格式:</label>
-                        <select id="configFormat" onchange="switchConfigFormat()">
-                            <option value="json">JSON</option>
-                            <option value="yaml">YAML</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="config-status-row">
-                    <span id="configStatus"></span>
-                    <span class="config-validate-icon" id="configValidateIcon"></span>
-                </div>
-                <div class="config-error-detail" id="configErrorDetail" style="display: none;"></div>
-                <div class="config-hint" id="configHint"></div>
-            </div>
-        </div>
-        
-        <!-- Real-time Events -->
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>🔔 实时事件流</h2>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <span class="status-dot" id="eventStreamStatus"></span>
-                    <span id="eventStreamStatusText" style="color: #888; font-size: 13px;">连接中...</span>
-                </div>
-                <div style="display: flex; gap: 10px; align-items: center;">
-                    <label style="font-size: 13px; color: #888;">
-                        过滤会话:
-                        <select id="eventSessionFilter" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 4px 8px; border-radius: 4px;">
-                            <option value="">全部</option>
-                        </select>
-                    </label>
-                    <button class="btn btn-secondary" style="padding: 5px 12px; font-size: 12px;" onclick="clearEventLog()">🗑️ 清除</button>
-                </div>
-            </div>
-            <div class="events-panel" id="eventsPanel">
-                <div class="event-item event-system">
-                    <span class="event-time">-</span>
-                    <span class="event-type">系统</span>
-                    <span class="event-content">等待事件连接...</span>
-                </div>
-            </div>
-        </div>
-        
-        <div class="card full-width" style="margin-top: 20px;">
-            <h2>📈 性能监控</h2>
-            <div class="tabs">
-                <div class="tab active" onclick="switchChart('memory')">内存</div>
-                <div class="tab" onclick="switchChart('sessions')">会话数</div>
-                <div class="tab" onclick="switchChart('requests')">请求</div>
-                <div class="tab" onclick="switchChart('responseMs')">响应</div>
-                <div class="tab" onclick="switchChart('errors')">错误</div>
-                <div class="tab" onclick="switchChart('uptime')">运行时间</div>
-            </div>
-            <div class="chart-container" style="height: 200px;">
-                <canvas id="mainChart" class="chart-canvas"></canvas>
-            </div>
-            <div class="chart-legend">
-                <div class="legend-item">
-                    <div class="legend-dot" style="background: #00d9ff;"></div>
-                    <span id="chartLabel">内存使用 (MB)</span>
-                </div>
-            </div>
-            <div style="margin-top: 20px;">
-                <h3 style="color: #00d9ff; font-size: 14px; margin-bottom: 10px;">📡 端点统计</h3>
-                <table style="width: 100%; font-size: 13px;">
+                <table>
                     <thead>
-                        <tr style="color: #888;">
-                            <th>端点</th>
-                            <th>请求数</th>
-                            <th>平均响应 (ms)</th>
-                            <th>错误数</th>
+                        <tr>
+                            <th onclick="sortSessions('id')" style="cursor:pointer;">ID <span class="sort-icon">↕</span></th>
+                            <th onclick="sortSessions('label')" style="cursor:pointer;">标签 <span class="sort-icon">↕</span></th>
+                            <th onclick="sortSessions('kind')" style="cursor:pointer;">类型 <span class="sort-icon">↕</span></th>
+                            <th onclick="sortSessions('messageCount')" style="cursor:pointer;">消息 <span class="sort-icon">↕</span></th>
+                            <th onclick="sortSessions('duration')" style="cursor:pointer;">时长 <span class="sort-icon">↕</span></th>
+                            <th onclick="sortSessions('lastActive')" style="cursor:pointer;">最后活跃 <span class="sort-icon">↕</span></th>
+                            <th>操作</th>
                         </tr>
                     </thead>
-                    <tbody id="endpointMetricsBody">
-                        <tr><td colspan="4" style="color: #666; text-align: center;">加载中...</td></tr>
+                    <tbody id="sessionList">
+                        <tr><td colspan="6">加载中...</td></tr>
                     </tbody>
                 </table>
+                <div id="sessionDetails" class="session-details">
+                    <h3 style="color: #00d9ff; margin-bottom: 10px;">会话消息</h3>
+                    <div class="messages-panel" id="messagesPanel">
+                        选择一个会话查看消息
+                    </div>
+                </div>
             </div>
-        </div>
         
+            <!-- Session Notes Panel -->
+            </div>
+            <div class="panel" id="view-notes" data-view="notes">
+            <div class="card full-width" id="panel-notes" data-panel="notes" style="margin-top: 20px;">
+                <h2>📝 会话笔记 <span class="tool-count-badge" id="notesCount">-</span></h2>
+                <div style="margin-bottom: 15px; display: flex; align-items: center; gap: 10px;">
+                    <label style="color: #888; font-size: 13px;">会话:
+                        <select id="notesSessionSelect" onchange="loadSessionNotes(this.value)" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-left: 5px;">
+                            <option value="">-- 选择会话 --</option>
+                        </select>
+                    </label>
+                    <button class="btn" onclick="showAddNoteModal()">➕ 添加笔记</button>
+                    <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="refreshNotesSessionList()">🔄 刷新会话列表</button>
+                </div>
+                <div class="notes-panel" id="notesPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">选择会话查看笔记</div>
+                </div>
+            </div>
+        
+            <!-- Skill Recommendations Panel -->
+            </div>
+            <div class="panel" id="view-skillrecs" data-view="skillrecs">
+            <div class="card full-width" id="panel-skillrecs" data-panel="skillrecs" style="margin-top: 20px;">
+                <h2>💡 技能推荐 <span class="tool-count-badge" id="recsCount">-</span></h2>
+                <div style="margin-bottom: 15px; display: flex; align-items: center; gap: 10px;">
+                    <label style="color: #888; font-size: 13px;">会话:
+                        <select id="recsSessionSelect" onchange="loadSkillRecommendations(this.value)" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-left: 5px;">
+                            <option value="">-- 选择会话 --</option>
+                        </select>
+                    </label>
+                    <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="refreshRecsSessionList()">🔄 刷新会话列表</button>
+                </div>
+                <div class="skill-recs-panel" id="recsPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">选择会话查看推荐技能</div>
+                </div>
+            </div>
+
+            <!-- Execution Safety Panel -->
+            </div>
+            <div class="panel" id="view-safety" data-view="safety">
+            <div class="card full-width" id="panel-safety" data-panel="safety" style="margin-top: 20px;">
+                <h2>🛡️ 执行安全 <span id="safetyEnabledBadge" class="tool-count-badge" style="background: #22c55e;">已启用</span></h2>
+                <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <button class="btn" onclick="loadSafetyPanel()">🔄 刷新</button>
+                    <button class="btn btn-secondary" onclick="showSafetyConfigModal()">⚙️ 配置</button>
+                </div>
+                <div class="safety-stats-grid" id="safetyStatsGrid">
+                    <div class="safety-stat-card">
+                        <div class="safety-stat-value" id="safetyTotalEvents">-</div>
+                        <div class="safety-stat-label">安全事件</div>
+                    </div>
+                    <div class="safety-stat-card">
+                        <div class="safety-stat-value" id="safetyTotalWarnings">-</div>
+                        <div class="safety-stat-label">警告次数</div>
+                    </div>
+                    <div class="safety-stat-card">
+                        <div class="safety-stat-value" id="safetyTotalHalts">-</div>
+                        <div class="safety-stat-label">停止次数</div>
+                    </div>
+                    <div class="safety-stat-card">
+                        <div class="safety-stat-value" id="safetyActiveSessions">-</div>
+                        <div class="safety-stat-label">监控中会话</div>
+                    </div>
+                </div>
+                <div style="margin-top: 15px;">
+                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+                        <span style="color: #888; font-size: 13px;">当前配置:</span>
+                        <span id="safetyConfigSummary" style="color: #e2e8f0; font-size: 13px;">加载中...</span>
+                    </div>
+                    <div id="safetySessionsList" style="max-height: 200px; overflow-y: auto;">
+                        <div style="color: #888; padding: 10px; text-align: center;">选择会话查看安全状态</div>
+                    </div>
+                </div>
+            </div>
+        
+            <!-- Context Health Panel -->
+            </div>
+            <div class="panel" id="view-ctxhealth" data-view="ctxhealth">
+            <div class="card full-width" id="panel-ctxhealth" data-panel="ctxhealth" style="margin-top: 20px;">
+                <h2>🧠 上下文健康 <span id="ctxHealthBadge" class="tool-count-badge" style="background: #22c55e;">🟢 健康</span></h2>
+                <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <select id="ctxHealthSessionSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; max-width: 200px;" onchange="loadContextHealth()">
+                        <option value="">— 全局 —</option>
+                    </select>
+                    <button class="btn" onclick="loadContextHealth()">🔄 刷新</button>
+                    <button class="btn btn-secondary" onclick="resetContextHealth()">🗑️ 重置统计</button>
+                </div>
+                <div id="ctxHealthContent">
+                    <div class="ctx-health-no-data">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Performance Insights Panel -->
+            </div>
+            <div class="panel" id="view-perfinsights" data-view="perfinsights">
+            <div class="card full-width" id="panel-perfinsights" data-panel="perfinsights" style="margin-top: 20px;">
+                <h2>📊 性能洞察 <span class="tool-count-badge" id="perfInsightsCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">分析 Agent 执行效率、质量趋势、工具使用模式，生成可操作的改进建议</p>
+                <div style="margin-bottom: 15px;">
+                    <button class="btn" onclick="loadPerformanceInsights()">🔄 刷新</button>
+                </div>
+                <div id="perfInsightsContent">
+                    <div class="perf-no-data">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Feedback Trend Panel -->
+            </div>
+            <div class="panel" id="view-feedback" data-view="feedback">
+            <div class="card full-width" id="panel-feedback" data-panel="feedback" style="margin-top: 20px;">
+                <h2>📈 反馈趋势 <span class="tool-count-badge" id="feedbackTrendBadge">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">分析用户反馈趋势，识别问题模式，帮助 Agent 持续改进</p>
+                <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <select id="feedbackTrendSessionSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; max-width: 200px;" onchange="loadFeedbackTrend()">
+                        <option value="">— 全局 —</option>
+                    </select>
+                    <button class="btn" onclick="loadFeedbackTrend()">🔄 刷新</button>
+                </div>
+                <div id="feedbackTrendContent">
+                    <div class="feedback-trend-loading">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Proactive Alerts Panel -->
+            </div>
+            <div class="panel" id="view-alerts" data-view="alerts">
+            <div class="card full-width" id="panel-alerts" data-panel="alerts" style="margin-top: 20px;">
+                <h2>🔔 主动提醒 <span class="tool-count-badge" id="alertsCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">Agent 主动推送的重要事件提醒，帮助你及时了解关键状态变化</p>
+                <div class="alerts-filters">
+                    <select id="alertsSeverityFilter" class="alerts-filter-select" onchange="loadAlerts()">
+                        <option value="">全部严重级别</option>
+                        <option value="info">🔵 Info</option>
+                        <option value="warning">🟡 Warning</option>
+                        <option value="critical">🔴 Critical</option>
+                        <option value="emergency">🛑 Emergency</option>
+                    </select>
+                    <select id="alertsCategoryFilter" class="alerts-filter-select" onchange="loadAlerts()">
+                        <option value="">全部分类</option>
+                        <option value="context_health">Context Health</option>
+                        <option value="feedback_trend">Feedback Trend</option>
+                        <option value="safety">Safety</option>
+                        <option value="quality">Quality</option>
+                        <option value="general">General</option>
+                    </select>
+                    <label style="color: #888; font-size: 12px; display: flex; align-items: center; gap: 5px;">
+                        <input type="checkbox" id="alertsIncludeAcked" onchange="loadAlerts()">
+                        显示已确认
+                    </label>
+                </div>
+                <div style="margin-bottom: 15px; display: flex; gap: 10px;">
+                    <button class="btn" onclick="loadAlerts()">🔄 刷新</button>
+                    <button class="btn btn-secondary" onclick="clearAlerts()">🗑️ 清空</button>
+                    <button class="btn" onclick="showAlertRules()">⚙️ 提醒规则</button>
+                </div>
+                <div class="alerts-list" id="alertsContent">
+                    <div class="alerts-empty">暂无提醒数据。Agent 会在重要事件发生时自动推送提醒。</div>
+                </div>
+                <div class="alerts-rules-section" id="alertsRulesSection" style="display: none;">
+                    <div class="alerts-rules-title">提醒规则配置</div>
+                    <div class="alerts-rules-grid" id="alertsRulesContent">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Turn Summary Panel -->
+            </div>
+            <div class="panel" id="view-turnsummary" data-view="turnsummary">
+            <div class="card full-width" id="panel-turnsummary" data-panel="turnsummary" style="margin-top: 20px;">
+                <h2>📋 Turn 总结 <span class="tool-count-badge" id="turnSummaryCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">查看 Agent 每次执行的简洁总结，了解工具调用情况和完成状态</p>
+                <div style="margin-bottom: 15px;">
+                    <button class="btn btn-secondary" onclick="clearTurnSummaries()">🗑️ 清空</button>
+                    <button class="btn" onclick="renderTurnSummaries()">🔄 刷新</button>
+                </div>
+                <div id="turnSummaryContent">
+                    <div class="turn-summary-no-data">暂无 Turn 总结数据。开始与 Agent 对话以收集数据。</div>
+                </div>
+            </div>
+
+            <!-- Session Accomplishments Panel -->
+            </div>
+            <div class="panel" id="view-accomplish" data-view="accomplish">
+            <div class="card full-width" id="panel-accomplish" data-panel="accomplish" style="margin-top: 20px;">
+                <h2>🏆 Session 成果 <span class="tool-count-badge" id="accomplishmentsCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪会话中的工作成果，包括文件修改、任务完成、问题修复等</p>
+                <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <select id="accomplishmentsSession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; min-width: 150px;" onchange="loadAccomplishments()">
+                        <option value="">选择会话</option>
+                    </select>
+                    <button class="btn" onclick="loadAccomplishments()">🔄 刷新</button>
+                </div>
+                <div id="accomplishmentsContent">
+                    <div class="accomplishments-no-data">选择会话以查看成果数据。</div>
+                </div>
+            </div>
+
+            <!-- Agent Tools Panel -->
+            </div>
+            <div class="panel" id="view-tools" data-view="tools">
+            <div class="card full-width" id="panel-tools" data-panel="tools" style="margin-top: 20px;">
+                <h2>🛠️ 可用工具 <span class="tool-count-badge" id="toolCount">-</span></h2>
+                <div class="tools-panel" id="toolsPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+        
+            <!-- Skills Panel -->
+            </div>
+            <div class="panel" id="view-skillmgr" data-view="skillmgr">
+            <div class="card full-width" id="panel-skillmgr" data-panel="skillmgr" style="margin-top: 20px;">
+                <h2>🎯 技能管理 <span class="tool-count-badge" id="skillCount">-</span></h2>
+                <div style="margin-bottom: 15px;">
+                    <button class="btn" onclick="showCreateSkillModal()">➕ 创建技能</button>
+                </div>
+                <div class="skills-panel" id="skillsPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Skill Tracker Panel -->
+            </div>
+            <div class="panel" id="view-skilltrack" data-view="skilltrack">
+            <div class="card full-width" id="panel-skilltrack" data-panel="skilltrack" style="margin-top: 20px;">
+                <h2>🎯 技能效果追踪 <span class="tool-count-badge" id="skillTrackerCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪技能激活频率、成功率、协作效果，优化技能使用策略</p>
+                <div style="margin-bottom: 15px;">
+                    <button class="btn" onclick="loadSkillTracker()">🔄 刷新</button>
+                </div>
+                <div id="skillTrackerContent">
+                    <div class="skill-tracker-no-data">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Scheduled Tasks Panel -->
+            </div>
+            <div class="panel" id="view-scheduled" data-view="scheduled">
+            <div class="card full-width" id="panel-scheduled" data-panel="scheduled" style="margin-top: 20px;">
+                <h2>⏰ 定时任务 <span class="tool-count-badge" id="scheduledCount">-</span></h2>
+                <div style="margin-bottom: 15px;">
+                    <button class="btn" onclick="showCreateScheduledModal()">➕ 创建任务</button>
+                    <button class="btn btn-secondary" onclick="refreshScheduledTasks()">🔄 刷新</button>
+                </div>
+                <div class="scheduled-panel" id="scheduledPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+        
+            <!-- Turn History Statistics Panel -->
+            </div>
+            <div class="panel" id="view-execstats" data-view="execstats">
+            <div class="card full-width" id="panel-execstats" data-panel="execstats" style="margin-top: 20px;">
+                <h2>📈 执行统计 <span id="statsPeriodLabel" style="font-size: 14px; color: #888; font-weight: normal;"></span></h2>
+                <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <select id="statsPeriodSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px;" onchange="loadTurnStats()">
+                        <option value="hourly">按小时</option>
+                        <option value="daily" selected>按天</option>
+                        <option value="weekly">按周</option>
+                    </select>
+                    <select id="statsLimitSelect" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px;" onchange="loadTurnStats()">
+                        <option value="24">最近 24 小时/天</option>
+                        <option value="7" selected>最近 7 小时/天</option>
+                        <option value="14">最近 14 小时/天</option>
+                        <option value="30">最近 30 小时/天</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="loadTurnStats()">🔄 刷新</button>
+                </div>
+            
+                <!-- Summary Cards -->
+                <div id="turnStatsCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
+                    <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">总执行次数</div>
+                        <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="statTotalTurns">-</div>
+                    </div>
+                    <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具成功率</div>
+                        <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="statToolSuccess">-</div>
+                    </div>
+                    <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均耗时</div>
+                        <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="statAvgDuration">-</div>
+                    </div>
+                    <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具执行数</div>
+                        <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="statTotalTools">-</div>
+                    </div>
+                </div>
+            
+                <!-- Bar Chart -->
+                <div style="margin-bottom: 20px;">
+                    <h3 style="color: #00d9ff; font-size: 13px; margin-bottom: 10px;">📊 执行量趋势</h3>
+                    <div id="turnStatsChart" style="height: 120px; display: flex; align-items: flex-end; gap: 4px; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 6px; overflow-x: auto;">
+                        <div style="color: #666; text-align: center; width: 100%; font-size: 12px;">加载中...</div>
+                    </div>
+                </div>
+            
+                <!-- Tool Usage Distribution -->
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <div>
+                        <h3 style="color: #00d9ff; font-size: 13px; margin-bottom: 10px;">🔧 工具使用排行</h3>
+                        <div id="toolUsageList" style="max-height: 200px; overflow-y: auto;">
+                            <div style="color: #666; font-size: 12px; text-align: center; padding: 20px;">加载中...</div>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 style="color: #00d9ff; font-size: 13px; margin-bottom: 10px;">💬 会话分布</h3>
+                        <div id="sessionDistribution" style="max-height: 200px; overflow-y: auto;">
+                            <div style="color: #666; font-size: 12px; text-align: center; padding: 20px;">加载中...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        
+            <!-- Turn History Panel -->
+            </div>
+            <div class="panel" id="view-history" data-view="history">
+            <div class="card full-width" id="panel-history" data-panel="history" style="margin-top: 20px;">
+                <h2>📊 Agent 执行历史 <span class="tool-count-badge" id="turnCount">-</span></h2>
+                <div style="margin-bottom: 15px;">
+                    <select id="turnHistorySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadTurnHistory()">
+                        <option value="">全部会话</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="loadTurnHistory()">🔄 刷新</button>
+                    <button class="btn btn-secondary" onclick="exportTurnHistory()">📥 导出</button>
+                </div>
+                <div class="turn-history-panel" id="turnHistoryPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Tool Performance Panel -->
+            </div>
+            <div class="panel" id="view-toolperf" data-view="toolperf">
+            <div class="card full-width" id="panel-toolperf" data-panel="toolperf" style="margin-top: 20px;">
+                <h2>🔧 工具性能分析 <span class="tool-count-badge" id="toolPerformanceCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪工具执行成功率、平均耗时，识别问题工具</p>
+                <div style="margin-bottom: 15px;">
+                    <button class="btn btn-secondary" onclick="loadToolStats()">🔄 刷新</button>
+                </div>
+            
+                <!-- Summary Cards -->
+                <div id="toolStatsCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
+                    <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">总执行次数</div>
+                        <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="toolStatTotalExec">-</div>
+                    </div>
+                    <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">整体成功率</div>
+                        <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="toolStatSuccessRate">-</div>
+                    </div>
+                    <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均耗时</div>
+                        <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="toolStatAvgDuration">-</div>
+                    </div>
+                    <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具数量</div>
+                        <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="toolStatToolCount">-</div>
+                    </div>
+                </div>
+            
+                <!-- Tool Performance Table -->
+                <div id="toolPerformanceTable" style="max-height: 400px; overflow-y: auto;">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Agent Self-Evaluation Panel -->
+            </div>
+            <div class="panel" id="view-selfeval" data-view="selfeval">
+            <div class="card full-width" id="panel-selfeval" data-panel="selfeval" style="margin-top: 20px;">
+                <h2>🎯 Agent 自我评估 <span class="tool-count-badge" id="evaluationsCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">Agent 自主评估每轮执行表现：任务成功率、工具选择、效率、响应质量</p>
+                <div style="margin-bottom: 15px;">
+                    <select id="evaluationsSession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadEvaluationsForSession()">
+                        <option value="">全部会话</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="loadEvaluations()">🔄 刷新</button>
+                </div>
+
+                <!-- Evaluation Stats Cards -->
+                <div id="evalStatsCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
+                    <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">评估次数</div>
+                        <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="evalStatTotal">-</div>
+                    </div>
+                    <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均得分</div>
+                        <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="evalStatAvgScore">-</div>
+                    </div>
+                    <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">优秀率</div>
+                        <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="evalStatExcellentRate">-</div>
+                    </div>
+                    <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">会话数</div>
+                        <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="evalStatSessionCount">-</div>
+                    </div>
+                </div>
+
+                <!-- Evaluations List -->
+                <div id="evaluationsList" style="max-height: 500px; overflow-y: auto;">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Session Quality Panel -->
+            </div>
+            <div class="panel" id="view-sessionquality" data-view="sessionquality">
+            <div class="card full-width" id="panel-sessionquality" data-panel="sessionquality" style="margin-top: 20px;">
+                <h2>📊 会话质量分析 <span class="tool-count-badge" id="sessionQualityCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">分析会话整体质量：任务完成率、响应效率、工具成功率、问题检测</p>
+                <div style="margin-bottom: 15px;">
+                    <select id="sessionQualitySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadSessionQuality()">
+                        <option value="">选择会话</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="loadSessionQualityList()">🔄 刷新</button>
+                </div>
+
+                <!-- Session Quality Stats Cards -->
+                <div id="sessionQualityCards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
+                    <div style="background: rgba(0,217,255,0.1); border: 1px solid rgba(0,217,255,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">质量评分</div>
+                        <div style="color: #00d9ff; font-size: 24px; font-weight: bold;" id="sqScore">-</div>
+                    </div>
+                    <div style="background: rgba(0,255,136,0.1); border: 1px solid rgba(0,255,136,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">任务完成率</div>
+                        <div style="color: #00ff88; font-size: 24px; font-weight: bold;" id="sqTaskRate">-</div>
+                    </div>
+                    <div style="background: rgba(255,183,77,0.1); border: 1px solid rgba(255,183,77,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">工具成功率</div>
+                        <div style="color: #ffb74d; font-size: 24px; font-weight: bold;" id="sqToolRate">-</div>
+                    </div>
+                    <div style="background: rgba(186,104,200,0.1); border: 1px solid rgba(186,104,200,0.3); border-radius: 8px; padding: 12px; text-align: center;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 4px;">平均响应</div>
+                        <div style="color: #ba68c8; font-size: 24px; font-weight: bold;" id="sqAvgTime">-</div>
+                    </div>
+                </div>
+
+                <!-- Rating -->
+                <div style="margin-bottom: 15px; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 8px;">
+                    <span style="color: #888; font-size: 12px; margin-right: 10px;">评分:</span>
+                    <span id="sqRating" style="font-size: 18px;">-</span>
+                </div>
+
+                <!-- Issues -->
+                <div id="sessionQualityIssues" style="margin-bottom: 15px;">
+                    <div style="color: #888; font-size: 12px; margin-bottom: 8px;">检测到的问题:</div>
+                    <div id="sqIssuesList" style="color: #666; font-size: 13px;">加载中...</div>
+                </div>
+
+                <!-- Suggestions -->
+                <div id="sessionQualitySuggestions">
+                    <div style="color: #888; font-size: 12px; margin-bottom: 8px;">改进建议:</div>
+                    <div id="sqSuggestionsList" style="color: #00ff88; font-size: 13px;">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Conversation Summary Panel -->
+            </div>
+            <div class="panel" id="view-convsummary" data-view="convsummary">
+            <div class="card full-width" id="panel-convsummary" data-panel="convsummary" style="margin-top: 20px;">
+                <h2>💬 会话摘要 <span class="tool-count-badge" id="conversationTurnCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">追踪对话状态：主题、决策、偏好、待解决问题</p>
+                <div style="margin-bottom: 15px;">
+                    <select id="conversationSummarySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;" onchange="loadConversationSummary()">
+                        <option value="main">main</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="loadConversationSummary()">🔄 刷新</button>
+                </div>
+                <div class="conversation-summary-panel" id="conversationSummaryPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">选择会话查看摘要...</div>
+                </div>
+            </div>
+
+            <!-- Summary History Panel -->
+            </div>
+            <div class="panel" id="view-summaryhist" data-view="summaryhist">
+            <div class="card full-width" id="panel-summaryhist" data-panel="summaryhist" style="margin-top: 20px;">
+                <h2>📜 摘要历史 <span class="tool-count-badge" id="summaryHistoryCount">-</span></h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">AI 上下文摘要记录，显示压缩率和提取的主题</p>
+                <div style="margin-bottom: 15px;">
+                    <select id="summaryHistorySession" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 6px 10px; border-radius: 4px; margin-right: 10px;">
+                        <option value="">全部会话</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="loadSummaryHistory()">🔄 刷新</button>
+                </div>
+                <div class="summary-history-panel" id="summaryHistoryPanel">
+                    <div class="summary-history-empty">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Summarizer Config Panel -->
+            </div>
+            <div class="panel" id="view-sumconfig" data-view="sumconfig">
+            <div class="card full-width" id="panel-sumconfig" data-panel="sumconfig" style="margin-top: 20px;">
+                <h2>⚙️ 摘要配置</h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">配置 AI 上下文摘要行为</p>
+                <div class="summarizer-config-panel" id="summarizerConfigPanel">
+                    <div style="color: #888; padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+
+            <!-- Config Editor -->
+            </div>
+            <div class="panel" id="view-configedit" data-view="configedit">
+            <div class="card full-width" id="panel-configedit" data-panel="configedit" style="margin-top: 20px;">
+                <h2>⚡ 配置编辑器</h2>
+                <p style="color: #666; font-size: 13px; margin-bottom: 10px;">在线编辑配置，支持 JSON/YAML 格式切换。修改后将即时生效。</p>
+                <div class="config-editor">
+                    <textarea class="config-textarea" id="configEditor" placeholder="加载配置..." spellcheck="false"></textarea>
+                    <div class="config-actions">
+                        <button class="btn" onclick="saveConfig()">💾 保存配置</button>
+                        <button class="btn btn-secondary" onclick="reloadConfig()">🔄 重载配置</button>
+                        <button class="btn btn-secondary" onclick="validateConfig()" title="验证配置语法">✓ 验证</button>
+                        <button class="btn btn-secondary" onclick="resetConfig()" title="重置为默认配置">↺ 重置</button>
+                        <button class="btn btn-secondary" onclick="copyConfig()" title="复制到剪贴板">📋 复制</button>
+                        <div class="config-format-toggle">
+                            <label for="configFormat">格式:</label>
+                            <select id="configFormat" onchange="switchConfigFormat()">
+                                <option value="json">JSON</option>
+                                <option value="yaml">YAML</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="config-status-row">
+                        <span id="configStatus"></span>
+                        <span class="config-validate-icon" id="configValidateIcon"></span>
+                    </div>
+                    <div class="config-error-detail" id="configErrorDetail" style="display: none;"></div>
+                    <div class="config-hint" id="configHint"></div>
+                </div>
+            </div>
+        
+            <!-- Real-time Events -->
+            </div>
+            <!-- ===== Provider / Model config ===== -->
+            <div class="panel" id="view-provider" data-view="provider">
+                <div class="card full-width" style="margin-top:20px;">
+                    <div class="panel-header"><h1>🤖 模型 / Provider 配置</h1></div>
+                    <p style="color:#8899aa;font-size:13px;">选择 LLM 厂商 → 自动带出默认 URL → 填 API Key → 拉取模型列表 → 选一个 Model ID 保存。修改后需重启服务生效。</p>
+                    <div id="providerStatus" style="margin:10px 0;font-size:13px;"></div>
+                    <div style="display:grid;grid-template-columns:150px 1fr;gap:10px 14px;align-items:center;max-width:900px;">
+                        <label>LLM 厂商</label>
+                        <select id="provFamily" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;" onchange="onProvFamilyChange()"><option value="">加载中...</option></select>
+                        <label>API Base URL</label>
+                        <input id="provBaseUrl" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;" placeholder="https://api.example.com/v1" />
+                        <label>API Key</label>
+                        <input id="provApiKey" type="password" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;" placeholder="sk-... (已设置则留空保持不变)" />
+                        <label>当前 Model ID</label>
+                        <input id="provModelId" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;" placeholder="模型 ID，可从下方列表选择" />
+                        <label>拉取模型</label>
+                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                            <button class="btn" style="background:rgba(0,217,255,0.15);border:1px solid rgba(0,217,255,0.4);color:#00d9ff;padding:8px 14px;border-radius:5px;cursor:pointer;" onclick="fetchModelList()">🔄 拉取 Model List</button>
+                            <span id="provFetchHint" style="color:#8899aa;font-size:12px;">需先填 API Key</span>
+                        </div>
+                        <label>可选模型</label>
+                        <select id="provModelSelect" style="background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;" onchange="document.getElementById('provModelId').value=this.value"><option value="">（拉取后在此选择）</option></select>
+                    </div>
+                    <div style="margin-top:18px;display:flex;gap:8px;">
+                        <button class="btn" style="background:rgba(0,217,255,0.15);border:1px solid rgba(0,217,255,0.4);color:#00d9ff;padding:8px 14px;border-radius:5px;cursor:pointer;" onclick="saveProviderConfig()">💾 保存模型配置</button>
+                        <button class="btn" style="background:rgba(0,217,255,0.15);border:1px solid rgba(0,217,255,0.4);color:#00d9ff;padding:8px 14px;border-radius:5px;cursor:pointer;" onclick="loadProviderConfig()">↺ 重新加载</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== IM channel config ===== -->
+            <div class="panel" id="view-imchannels" data-view="imchannels">
+                <div class="card full-width" style="margin-top:20px;">
+                    <div class="panel-header"><h1>📡 IM 通道配置</h1></div>
+                    <p style="color:#8899aa;font-size:13px;">配置钉钉 / QQ / 飞书 / 微信 / Webhook 通道，保存后立即写入 config.json，重启服务生效。</p>
+                    <div id="imStatus" style="margin:10px 0;font-size:13px;"></div>
+                    <div id="imChannelsForm"></div>
+                    <div style="margin-top:18px;display:flex;gap:8px;">
+                        <button class="btn" style="background:rgba(0,217,255,0.15);border:1px solid rgba(0,217,255,0.4);color:#00d9ff;padding:8px 14px;border-radius:5px;cursor:pointer;" onclick="saveImConfig()">💾 保存全部 IM 配置</button>
+                        <button class="btn" style="background:rgba(0,217,255,0.15);border:1px solid rgba(0,217,255,0.4);color:#00d9ff;padding:8px 14px;border-radius:5px;cursor:pointer;" onclick="loadImConfig()">↺ 重新加载</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel" id="view-events" data-view="events">
+            <div class="card full-width" id="panel-events" data-panel="events" style="margin-top: 20px;">
+                <h2>🔔 实时事件流</h2>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span class="status-dot" id="eventStreamStatus"></span>
+                        <span id="eventStreamStatusText" style="color: #888; font-size: 13px;">连接中...</span>
+                    </div>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <label style="font-size: 13px; color: #888;">
+                            过滤会话:
+                            <select id="eventSessionFilter" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #eee; padding: 4px 8px; border-radius: 4px;">
+                                <option value="">全部</option>
+                            </select>
+                        </label>
+                        <button class="btn btn-secondary" style="padding: 5px 12px; font-size: 12px;" onclick="clearEventLog()">🗑️ 清除</button>
+                    </div>
+                </div>
+                <div class="events-panel" id="eventsPanel">
+                    <div class="event-item event-system">
+                        <span class="event-time">-</span>
+                        <span class="event-type">系统</span>
+                        <span class="event-content">等待事件连接...</span>
+                    </div>
+                </div>
+            </div>
+        
+            </div>
+            <div class="panel" id="view-perfmon" data-view="perfmon">
+            <div class="card full-width" id="panel-perfmon" data-panel="perfmon" style="margin-top: 20px;">
+                <h2>📈 性能监控</h2>
+                <div class="tabs">
+                    <div class="tab active" onclick="switchChart('memory')">内存</div>
+                    <div class="tab" onclick="switchChart('sessions')">会话数</div>
+                    <div class="tab" onclick="switchChart('requests')">请求</div>
+                    <div class="tab" onclick="switchChart('responseMs')">响应</div>
+                    <div class="tab" onclick="switchChart('errors')">错误</div>
+                    <div class="tab" onclick="switchChart('uptime')">运行时间</div>
+                </div>
+                <div class="chart-container" style="height: 200px;">
+                    <canvas id="mainChart" class="chart-canvas"></canvas>
+                </div>
+                <div class="chart-legend">
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: #00d9ff;"></div>
+                        <span id="chartLabel">内存使用 (MB)</span>
+                    </div>
+                </div>
+                <div style="margin-top: 20px;">
+                    <h3 style="color: #00d9ff; font-size: 14px; margin-bottom: 10px;">📡 端点统计</h3>
+                    <table style="width: 100%; font-size: 13px;">
+                        <thead>
+                            <tr style="color: #888;">
+                                <th>端点</th>
+                                <th>请求数</th>
+                                <th>平均响应 (ms)</th>
+                                <th>错误数</th>
+                            </tr>
+                        </thead>
+                        <tbody id="endpointMetricsBody">
+                            <tr><td colspan="4" style="color: #666; text-align: center;">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         <div class="refresh-info">
             自动刷新: <span id="autoRefreshStatus">启用</span> | 间隔: 5秒 | <span id="lastUpdate">最后更新: -</span>
         </div>
+
+            </div>
+        </main>
     </div>
+
     
     <script>
         const API_BASE = '';
+
+        // ===== Provider / Model config =====
+        let providerCatalog = [];
+        let lastFullConfig = null;
+
+        function provMsg(text, ok) {
+            const el = document.getElementById('providerStatus');
+            if (!el) return;
+            el.textContent = text;
+            el.style.color = ok ? '#00ff88' : '#ff6b6b';
+        }
+        function imMsg(text, ok) {
+            const el = document.getElementById('imStatus');
+            if (!el) return;
+            el.textContent = text;
+            el.style.color = ok ? '#00ff88' : '#ff6b6b';
+        }
+        async function loadProviders() {
+            try {
+                const resp = await fetch(API_BASE + '/api/providers');
+                const data = await resp.json();
+                providerCatalog = data.providers || [];
+                const sel = document.getElementById('provFamily');
+                sel.innerHTML = '<option value="">（自动识别 / 自定义）</option>' +
+                    providerCatalog.map(p => `<option value="${p.family}">${p.display} (${p.family})</option>`).join('');
+            } catch (e) {
+                provMsg('加载厂商列表失败: ' + e.message, false);
+            }
+        }
+        function onProvFamilyChange() {
+            const fam = document.getElementById('provFamily').value;
+            const spec = providerCatalog.find(p => p.family === fam);
+            if (spec && spec.default_url) {
+                document.getElementById('provBaseUrl').value = spec.default_url;
+            }
+        }
+        async function loadProviderConfig() {
+            try {
+                const resp = await fetch(API_BASE + '/api/config');
+                const data = await resp.json();
+                lastFullConfig = data;
+                const agent = data.agent || {};
+                const fam = agent.providerFamily || agent.provider || '';
+                document.getElementById('provFamily').value = fam;
+                document.getElementById('provBaseUrl').value = agent.apiBase || '';
+                document.getElementById('provModelId').value = agent.model || '';
+                document.getElementById('provApiKey').value = '';
+                const hint = document.getElementById('provFetchHint');
+                if (hint) hint.textContent = '已设置 Key 时留空即保持不变';
+                provMsg('配置已加载', true);
+            } catch (e) {
+                provMsg('加载配置失败: ' + e.message, false);
+            }
+        }
+        async function fetchModelList() {
+            const fam = document.getElementById('provFamily').value;
+            const base = document.getElementById('provBaseUrl').value.trim();
+            const key = document.getElementById('provApiKey').value.trim();
+            const model = document.getElementById('provModelId').value.trim();
+            const sel = document.getElementById('provModelSelect');
+            sel.innerHTML = '<option value="">拉取中...</option>';
+            try {
+                const resp = await fetch(API_BASE + '/api/models/fetch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ family: fam, base_url: base, api_key: key, model_id: model })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) throw new Error(data.error || ('HTTP ' + resp.status));
+                const models = data.models || [];
+                sel.innerHTML = models.length
+                    ? '<option value="">（选择一个模型）</option>' + models.map(m => `<option value="${m}">${m}</option>`).join('')
+                    : '<option value="">（未返回模型，检查 Key 和 URL）</option>';
+                provMsg('拉取到 ' + models.length + ' 个模型', true);
+            } catch (e) {
+                sel.innerHTML = '<option value="">（拉取失败）</option>';
+                provMsg('拉取失败: ' + e.message, false);
+            }
+        }
+        async function saveProviderConfig() {
+            try {
+                if (!lastFullConfig) {
+                    const resp = await fetch(API_BASE + '/api/config');
+                    lastFullConfig = await resp.json();
+                }
+                const cfg = JSON.parse(JSON.stringify(lastFullConfig));
+                const fam = document.getElementById('provFamily').value;
+                const base = document.getElementById('provBaseUrl').value.trim();
+                const key = document.getElementById('provApiKey').value.trim();
+                const model = document.getElementById('provModelId').value.trim();
+                cfg.agent = cfg.agent || {};
+                cfg.agent.model = model;
+                cfg.agent.apiBase = base;
+                if (key) cfg.agent.apiKey = key;
+                if (fam) cfg.agent.providerFamily = fam;
+                const resp = await fetch(API_BASE + '/api/config', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(cfg)
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + (await resp.text()));
+                provMsg('模型配置已保存并落盘（重启生效）', true);
+            } catch (e) {
+                provMsg('保存失败: ' + e.message, false);
+            }
+        }
+
+        const inp = 'background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;';
+        const IM_FIELDS = {
+            webhook: [['enabled','启用','checkbox'],['alias','别名','text'],['listen_port','监听端口','number'],['listen_path','监听路径','text'],['send_url','回复URL','text'],['secret','HMAC密钥','text']],
+            dingtalk: [['enabled','启用','checkbox'],['alias','别名','text'],['client_id','Client ID','text'],['client_secret','Client Secret','text']],
+            qq: [['enabled','启用','checkbox'],['alias','别名','text'],['app_id','App ID','text'],['app_secret','App Secret','text']],
+            lark: [['enabled','启用','checkbox'],['alias','别名','text'],['app_id','App ID','text'],['app_secret','App Secret','text'],['mention_only','仅@回复','checkbox']],
+            wechat: [['enabled','启用','checkbox'],['alias','别名','text']]
+        };
+        let imConfig = {};
+        function esc(v) { return String(v == null ? '' : v).replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+        function renderImForm(channels) {
+            const box = document.getElementById('imChannelsForm');
+            let html = '';
+            for (const [name, fields] of Object.entries(IM_FIELDS)) {
+                const list = (channels && channels[name]) || [{}];
+                const c = list[0] || {};
+                html += `<div style="border:1px solid rgba(0,217,255,0.15);border-radius:8px;padding:14px;margin-bottom:14px;">
+                    <div style="color:#00d9ff;font-weight:600;margin-bottom:10px;">${name.toUpperCase()}</div>
+                    <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;">`;
+                for (const [field, label, type] of fields) {
+                    if (type === 'checkbox') {
+                        html += `<label>${label}</label><input type="checkbox" data-im="${name}" data-field="${field}" ${c[field] ? 'checked' : ''} style="width:18px;height:18px;">`;
+                    } else {
+                        html += `<label>${label}</label><input type="text" data-im="${name}" data-field="${field}" value="${esc(c[field])}" style="${inp}">`;
+                    }
+                }
+                html += '</div></div>';
+            }
+            box.innerHTML = html;
+        }
+        async function loadImConfig() {
+            try {
+                const resp = await fetch(API_BASE + '/api/config');
+                const data = await resp.json();
+                lastFullConfig = data;
+                imConfig = data.channels || {};
+                renderImForm(imConfig);
+                imMsg('IM 配置已加载', true);
+            } catch (e) {
+                imMsg('加载失败: ' + e.message, false);
+            }
+        }
+        async function saveImConfig() {
+            try {
+                if (!lastFullConfig) {
+                    const resp = await fetch(API_BASE + '/api/config');
+                    lastFullConfig = await resp.json();
+                }
+                const cfg = JSON.parse(JSON.stringify(lastFullConfig));
+                const channels = {};
+                document.querySelectorAll('[data-im]').forEach(el => {
+                    const name = el.getAttribute('data-im');
+                    const field = el.getAttribute('data-field');
+                    if (!channels[name]) channels[name] = [{}];
+                    channels[name][0][field] = el.type === 'checkbox' ? el.checked : el.value;
+                });
+                // Preserve extra instances beyond the first (multi-alias setups).
+                for (const name of Object.keys(channels)) {
+                    const old = (imConfig[name] || []);
+                    if (old.length > 1) channels[name] = channels[name].concat(old.slice(1));
+                }
+                cfg.channels = channels;
+                const resp = await fetch(API_BASE + '/api/config', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(cfg)
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + (await resp.text()));
+                imConfig = channels;
+                imMsg('IM 配置已保存并落盘（重启生效）', true);
+            } catch (e) {
+                imMsg('保存失败: ' + e.message, false);
+            }
+        }
+        // Auto-load when the panel is first opened.
+        const _origShowPanel = showPanel;
+        showPanel = function(id) {
+            _origShowPanel(id);
+            if (id === 'provider') {
+                if (!providerCatalog.length) loadProviders();
+                loadProviderConfig();
+            }
+            if (id === 'imchannels') loadImConfig();
+        };
+
+
+        // ===== Sidebar panel switching (v2) =====
+        let currentPanel = null;
+        function isMobile() { return window.matchMedia('(max-width: 720px)').matches; }
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            if (isMobile()) sb.classList.toggle('mobile-open');
+            else sb.classList.toggle('collapsed');
+        }
+        function bindSidebarToggle() {
+            const t = document.getElementById('sidebarToggle');
+            if (t && !t.dataset.bound) {
+                t.addEventListener('click', toggleSidebar);
+                t.dataset.bound = '1';
+            }
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bindSidebarToggle);
+        } else {
+            bindSidebarToggle();
+        }
+        function showPanel(id) {
+            // Only show one panel at a time
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            const target = document.getElementById('view-' + id);
+            if (target) target.classList.add('active');
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            const nav = document.querySelector('.nav-item[data-target="' + id + '"]');
+            if (nav) {
+                nav.classList.add('active');
+                nav.scrollIntoView({ block: 'nearest' });
+            }
+            // On mobile, close the drawer after picking a page.
+            if (isMobile()) {
+                const sb = document.getElementById('sidebar');
+                if (sb) sb.classList.remove('mobile-open');
+            }
+            currentPanel = id;
+            // Charts initialized while their panel was hidden have a zero-width
+            // canvas; redraw once the panel is visible.
+            requestAnimationFrame(() => {
+                if (id === 'perfmon' && typeof drawMainChart === 'function') drawMainChart();
+                if (id === 'memory' && typeof drawMemoryChart === 'function') drawMemoryChart();
+            });
+            try { localStorage.setItem('tinyclaw_active_panel', id); } catch (e) {}
+        }
+        function initSidebar() {
+            let initial = null;
+            try { initial = localStorage.getItem('tinyclaw_active_panel'); } catch (e) {}
+            const nav = document.querySelector('.nav-item[data-target="' + initial + '"]');
+            if (!nav) initial = 'system';
+            showPanel(initial);
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initSidebar);
+        } else {
+            initSidebar();
+        }
         let autoRefresh = true;
         let refreshInterval = null;
         let currentChartType = 'memory';
@@ -7435,10 +7945,16 @@
         const chatPendingHistoryReqs = new Set();
 
         function initChat() {
-            // Inject chat HTML - insert before the grid
-            const grid = document.querySelector('.grid');
+            // Inject chat HTML into its own sidebar panel
+            const host = document.querySelector('.main-content .container') || document.querySelector('.main-content');
+            const chatPanel = document.createElement('div');
+            chatPanel.className = 'panel';
+            chatPanel.id = 'view-chat';
+            chatPanel.setAttribute('data-view', 'chat');
             const chatCard = document.createElement('div');
             chatCard.className = 'card chat-card full-width';
+            chatCard.id = 'panel-chat';
+            chatCard.setAttribute('data-panel', 'chat');
             chatCard.innerHTML = `
                 <h2>💬 AI 对话</h2>
                 <div class="chat-status">
@@ -7496,7 +8012,8 @@
                     <button class="btn" id="chatCancelBtn" onclick="cancelChatTurn()" style="display:none;background:#f44336;">取消</button>
                 </div>
             `;
-            grid.parentNode.insertBefore(chatCard, grid);
+            chatPanel.appendChild(chatCard);
+            host.appendChild(chatPanel);
             
             // Global shortcut: "/" to focus chat input (when not in an input field)
             document.addEventListener('keydown', function(e) {

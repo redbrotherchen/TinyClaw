@@ -2,9 +2,9 @@
 
 //! Rate limiter implementation
 
+use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
-use parking_lot::RwLock;
 use std::time::{Duration, Instant};
 
 /// Rate limit configuration
@@ -19,7 +19,7 @@ pub struct RateLimitConfig {
 impl Default for RateLimitConfig {
     fn default() -> Self {
         Self {
-            max_requests: 60,  // 60 requests per minute by default
+            max_requests: 60, // 60 requests per minute by default
             window: Duration::from_secs(60),
         }
     }
@@ -139,7 +139,9 @@ impl RateLimiter {
     /// Check if request is allowed for a client
     pub fn check(&self, client_id: &str) -> RateLimitResult {
         let mut clients = self.clients.write();
-        let entry = clients.entry(client_id.to_string()).or_insert_with(RateLimitEntry::new);
+        let entry = clients
+            .entry(client_id.to_string())
+            .or_insert_with(RateLimitEntry::new);
 
         if entry.check_and_record(&self.config) {
             RateLimitResult {
@@ -153,7 +155,8 @@ impl RateLimiter {
                 entry.block(self.block_duration);
             }
 
-            let reset_in = entry.blocked_until
+            let reset_in = entry
+                .blocked_until
                 .map(|until| until.saturating_duration_since(Instant::now()))
                 .unwrap_or(self.config.window);
 
@@ -189,7 +192,7 @@ impl RateLimiter {
     pub fn cleanup(&self) {
         let now = Instant::now();
         let cutoff = now - (self.config.window * 2);
-        
+
         let mut clients = self.clients.write();
         clients.retain(|_, entry| {
             // Keep if not blocked and has recent requests
@@ -246,13 +249,13 @@ mod tests {
     #[test]
     fn test_rate_limiter_allows_within_limit() {
         let limiter = RateLimiter::with_config(RateLimitConfig::new(5, 1));
-        
+
         // Should allow 5 requests
         for _ in 0..5 {
             let result = limiter.check("test_client");
             assert!(result.allowed);
         }
-        
+
         // 6th request should be denied
         let result = limiter.check("test_client");
         assert!(!result.allowed);
@@ -261,11 +264,11 @@ mod tests {
     #[test]
     fn test_rate_limiter_different_clients() {
         let limiter = RateLimiter::with_config(RateLimitConfig::new(2, 1));
-        
+
         // Each client has their own limit
         let result1 = limiter.check("client1");
         let result2 = limiter.check("client2");
-        
+
         assert!(result1.allowed);
         assert!(result2.allowed);
     }

@@ -80,7 +80,7 @@ impl ScheduledTask {
         // Validate cron expression by parsing it
         let schedule = CronSchedule::from_str(&cron_expr)
             .map_err(|e| format!("Invalid cron expression: {}", e))?;
-        
+
         let next = schedule.upcoming(Utc).next();
 
         Ok(Self {
@@ -157,9 +157,8 @@ impl ScheduledTask {
             }
             ScheduleType::Interval => {
                 if let Some(interval) = self.interval_seconds {
-                    self.next_run_at = Some(
-                        Utc::now() + chrono::Duration::seconds(interval as i64)
-                    );
+                    self.next_run_at =
+                        Some(Utc::now() + chrono::Duration::seconds(interval as i64));
                 }
             }
         }
@@ -270,13 +269,10 @@ mod tests {
     #[test]
     fn test_scheduled_task_cron_creation() {
         // Cron crate uses 6-field format (second minute hour day month dow)
-        let task = ScheduledTask::new_cron(
-            "Hourly check",
-            "0 0 * * * *",
-            "Check system status",
-            "main",
-        ).unwrap();
-        
+        let task =
+            ScheduledTask::new_cron("Hourly check", "0 0 * * * *", "Check system status", "main")
+                .unwrap();
+
         assert_eq!(task.name, "Hourly check");
         assert_eq!(task.schedule_type, ScheduleType::Cron);
         assert!(task.cron_expression.is_some());
@@ -287,13 +283,8 @@ mod tests {
 
     #[test]
     fn test_scheduled_task_interval_creation() {
-        let task = ScheduledTask::new_interval(
-            "Every 5 minutes",
-            300,
-            "Run health check",
-            "main",
-        );
-        
+        let task = ScheduledTask::new_interval("Every 5 minutes", 300, "Run health check", "main");
+
         assert_eq!(task.name, "Every 5 minutes");
         assert_eq!(task.schedule_type, ScheduleType::Interval);
         assert_eq!(task.interval_seconds, Some(300));
@@ -302,28 +293,20 @@ mod tests {
 
     #[test]
     fn test_invalid_cron_expression() {
-        let result = ScheduledTask::new_cron(
-            "Bad cron",
-            "not a valid cron",
-            "Do something",
-            "main",
-        );
+        let result =
+            ScheduledTask::new_cron("Bad cron", "not a valid cron", "Do something", "main");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_advance_cron() {
         // Cron crate uses 6-field format
-        let mut task = ScheduledTask::new_cron(
-            "Test",
-            "0 */5 * * * *",
-            "Test task",
-            "main",
-        ).unwrap();
-        
+        let mut task =
+            ScheduledTask::new_cron("Test", "0 */5 * * * *", "Test task", "main").unwrap();
+
         let original_next = task.next_run_at;
         task.advance();
-        
+
         assert!(task.next_run_at.is_some());
         assert!(task.next_run_at > original_next || task.next_run_at == original_next);
         assert_eq!(task.run_count, 1);
@@ -331,16 +314,11 @@ mod tests {
 
     #[test]
     fn test_advance_interval() {
-        let mut task = ScheduledTask::new_interval(
-            "Test",
-            60,
-            "Test task",
-            "main",
-        );
-        
+        let mut task = ScheduledTask::new_interval("Test", 60, "Test task", "main");
+
         let original_next = task.next_run_at;
         task.advance();
-        
+
         assert!(task.next_run_at.is_some());
         // After advance, next_run_at should be in the future
         // and last_run_at should be set
@@ -357,11 +335,11 @@ mod tests {
     #[test]
     fn test_pause_resume() {
         let mut task = ScheduledTask::new_interval("Test", 60, "Test", "main");
-        
+
         task.pause();
         assert!(task.paused);
         assert!(!task.is_due());
-        
+
         task.resume();
         assert!(!task.paused);
     }
@@ -369,11 +347,11 @@ mod tests {
     #[test]
     fn test_disable_enable() {
         let mut task = ScheduledTask::new_interval("Test", 60, "Test", "main");
-        
+
         task.disable();
         assert!(!task.enabled);
         assert!(!task.is_due());
-        
+
         task.enable();
         assert!(task.enabled);
     }
@@ -381,15 +359,15 @@ mod tests {
     #[test]
     fn test_is_due() {
         let mut task = ScheduledTask::new_interval("Test", 60, "Test", "main");
-        
+
         // Should be due immediately since next_run_at was set to now+60s
         // But after creation, it shouldn't be due yet
         assert!(!task.is_due());
-        
+
         // Force next_run_at to the past
         task.next_run_at = Some(Utc::now() - chrono::Duration::seconds(10));
         assert!(task.is_due());
-        
+
         // But if paused
         task.pause();
         assert!(!task.is_due());
@@ -399,7 +377,7 @@ mod tests {
     fn test_summary() {
         let task = ScheduledTask::new_interval("My Schedule", 3600, "A very long task description that exceeds sixty characters and should be truncated in the summary view", "main");
         let summary = ScheduledTaskSummary::from(&task);
-        
+
         assert_eq!(summary.name, "My Schedule");
         assert!(summary.task_description.ends_with("..."));
         assert_eq!(summary.schedule_display, "every 1h");
@@ -411,12 +389,12 @@ mod tests {
         let t1 = ScheduledTask::new_interval("s", 30, "t", "s");
         let s1 = ScheduledTaskSummary::from(&t1);
         assert_eq!(s1.schedule_display, "every 30s");
-        
+
         // Test minutes
         let t2 = ScheduledTask::new_interval("m", 300, "t", "s");
         let s2 = ScheduledTaskSummary::from(&t2);
         assert_eq!(s2.schedule_display, "every 5m");
-        
+
         // Test hours
         let t3 = ScheduledTask::new_interval("h", 7200, "t", "s");
         let s3 = ScheduledTaskSummary::from(&t3);

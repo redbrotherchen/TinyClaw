@@ -1,20 +1,20 @@
 //! Message handlers
 
-use crate::agent::tools::ToolExecutor;
-use crate::agent::suggestion::SuggestionEngine;
+use crate::agent::context_manager::ContextManager;
 use crate::agent::session_notes::SessionNotesManager;
-use crate::agent::SuggestionManager;
-use crate::agent::MemoryManager;
-use crate::agent::TurnHistoryManager;
+use crate::agent::suggestion::SuggestionEngine;
+use crate::agent::tools::ToolExecutor;
 use crate::agent::ConversationSummaryManager;
+use crate::agent::MemoryManager;
+use crate::agent::SuggestionManager;
+use crate::agent::TurnHistoryManager;
+use crate::agent::{Agent, Scheduler, SessionSkillManager, TaskManager, TurnFeedbackManager};
 use crate::common::{Error, Result};
 use crate::config::Config;
 use crate::gateway::events::{Event, EventEmitter};
-use crate::persistence::HistoryManager;
 use crate::gateway::protocol::{error_codes::*, *};
 use crate::gateway::session::SessionManager;
-use crate::agent::{Agent, SessionSkillManager, TaskManager, Scheduler, TurnFeedbackManager};
-use crate::agent::context_manager::ContextManager;
+use crate::persistence::HistoryManager;
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -208,10 +208,7 @@ impl HandlerContext {
 }
 
 /// Handle an incoming request
-pub async fn handle_request(
-    ctx: &HandlerContext,
-    request: Request,
-) -> Option<Response> {
+pub async fn handle_request(ctx: &HandlerContext, request: Request) -> Option<Response> {
     let request_id = RequestId::new();
     let jsonrpc_id = request.id().map(String::from);
     let method = request.method().to_string();
@@ -227,22 +224,36 @@ pub async fn handle_request(
     let result = match method.as_str() {
         methods::PING => handle_ping(jsonrpc_id.clone()).await,
         methods::SESSIONS_LIST => handle_sessions_list(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSIONS_SEND => handle_sessions_send(ctx, request_id.clone(), jsonrpc_id.clone(), params).await,
+        methods::SESSIONS_SEND => {
+            handle_sessions_send(ctx, request_id.clone(), jsonrpc_id.clone(), params).await
+        }
         methods::SESSIONS_HISTORY => handle_sessions_history(ctx, jsonrpc_id.clone(), params).await,
         methods::SESSIONS_DELETE => handle_sessions_delete(ctx, jsonrpc_id.clone(), params).await,
         methods::SESSION_RENAME => handle_session_rename(ctx, jsonrpc_id.clone(), params).await,
         methods::SESSION_CANCEL => handle_session_cancel(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_CONFIRM_ACTION => handle_session_confirm_action(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_INSTRUCTIONS_GET => handle_session_instructions_get(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_INSTRUCTIONS_SET => handle_session_instructions_set(ctx, jsonrpc_id.clone(), params).await,
-        methods::AGENT_TURN => handle_agent_turn(ctx, request_id.clone(), jsonrpc_id.clone(), params).await,
+        methods::SESSION_CONFIRM_ACTION => {
+            handle_session_confirm_action(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_INSTRUCTIONS_GET => {
+            handle_session_instructions_get(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_INSTRUCTIONS_SET => {
+            handle_session_instructions_set(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::AGENT_TURN => {
+            handle_agent_turn(ctx, request_id.clone(), jsonrpc_id.clone(), params).await
+        }
         methods::AGENT_SPAWN => handle_agent_spawn(ctx, jsonrpc_id.clone(), params).await,
         methods::EXEC => handle_exec(request_id.clone(), jsonrpc_id.clone(), params).await,
         methods::TOOLS_LIST => handle_tools_list(jsonrpc_id.clone()).await,
-        methods::TOOL_EXECUTE => handle_tool_execute(request_id.clone(), jsonrpc_id.clone(), params).await,
+        methods::TOOL_EXECUTE => {
+            handle_tool_execute(request_id.clone(), jsonrpc_id.clone(), params).await
+        }
         methods::STATUS => handle_status(ctx, jsonrpc_id.clone()).await,
         methods::SHUTDOWN => handle_shutdown(ctx, jsonrpc_id.clone()).await,
-        methods::AGENT_CIRCUIT_BREAKER => handle_agent_circuit_breaker(ctx, jsonrpc_id.clone()).await,
+        methods::AGENT_CIRCUIT_BREAKER => {
+            handle_agent_circuit_breaker(ctx, jsonrpc_id.clone()).await
+        }
         methods::TASK_CREATE => handle_task_create(ctx, jsonrpc_id.clone(), params).await,
         methods::TASK_LIST => handle_task_list(ctx, jsonrpc_id.clone(), params).await,
         methods::TASK_GET => handle_task_get(ctx, jsonrpc_id.clone(), params).await,
@@ -256,20 +267,44 @@ pub async fn handle_request(
         methods::SCHEDULED_RESUME => handle_scheduled_resume(ctx, jsonrpc_id.clone(), params).await,
         methods::SCHEDULED_DELETE => handle_scheduled_delete(ctx, jsonrpc_id.clone(), params).await,
         methods::SCHEDULED_ENABLE => handle_scheduled_enable(ctx, jsonrpc_id.clone(), params).await,
-        methods::SCHEDULED_DISABLE => handle_scheduled_disable(ctx, jsonrpc_id.clone(), params).await,
-        methods::SCHEDULED_FIRE_NOW => handle_scheduled_fire_now(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_NOTES_LIST => handle_session_notes_list(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_NOTES_ADD => handle_session_notes_add(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_NOTES_UPDATE => handle_session_notes_update(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_NOTES_DELETE => handle_session_notes_delete(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_SUGGESTIONS_LIST => handle_session_suggestions_list(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_SUGGESTIONS_ACCEPT => handle_session_suggestions_accept(ctx, jsonrpc_id.clone(), params).await,
-        methods::SESSION_SUGGESTIONS_DISMISS => handle_session_suggestions_dismiss(ctx, jsonrpc_id.clone(), params).await,
-        methods::SUMMARIZER_CONFIG_GET => handle_summarizer_config_get(ctx, jsonrpc_id.clone(), params).await,
-        methods::SUMMARIZER_CONFIG_SET => handle_summarizer_config_set(ctx, jsonrpc_id.clone(), params).await,
-        methods::SUMMARIZER_HISTORY_LIST => handle_summarizer_history_list(ctx, jsonrpc_id.clone(), params).await,
+        methods::SCHEDULED_DISABLE => {
+            handle_scheduled_disable(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SCHEDULED_FIRE_NOW => {
+            handle_scheduled_fire_now(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_NOTES_LIST => {
+            handle_session_notes_list(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_NOTES_ADD => {
+            handle_session_notes_add(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_NOTES_UPDATE => {
+            handle_session_notes_update(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_NOTES_DELETE => {
+            handle_session_notes_delete(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_SUGGESTIONS_LIST => {
+            handle_session_suggestions_list(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_SUGGESTIONS_ACCEPT => {
+            handle_session_suggestions_accept(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SESSION_SUGGESTIONS_DISMISS => {
+            handle_session_suggestions_dismiss(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SUMMARIZER_CONFIG_GET => {
+            handle_summarizer_config_get(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SUMMARIZER_CONFIG_SET => {
+            handle_summarizer_config_set(ctx, jsonrpc_id.clone(), params).await
+        }
+        methods::SUMMARIZER_HISTORY_LIST => {
+            handle_summarizer_history_list(ctx, jsonrpc_id.clone(), params).await
+        }
         methods::SUMMARIZER_STATS => handle_summarizer_stats(ctx, jsonrpc_id.clone(), params).await,
-        
+
         _ => Err(Error::Protocol(format!("Unknown method: {}", method))),
     };
 
@@ -438,7 +473,11 @@ fn map_error_to_response(id: Option<String>, error: &Error) -> ResponseError {
 }
 
 /// Generate system prompt supplement from active skills and session notes for a session
-fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_message: &str) -> Option<String> {
+fn generate_context_prompt(
+    ctx: &HandlerContext,
+    session_key: &str,
+    current_message: &str,
+) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
 
     // 0. User preferences (global settings - included for context)
@@ -465,9 +504,15 @@ fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_mess
                 if skill.has_templates() {
                     skills_part.push_str("Available Task Templates:\n");
                     for template in &skill.templates {
-                        skills_part.push_str(&format!("- **{}**: {}\n", template.name, template.description));
+                        skills_part.push_str(&format!(
+                            "- **{}**: {}\n",
+                            template.name, template.description
+                        ));
                         if !template.required_tools.is_empty() {
-                            skills_part.push_str(&format!("  Tools needed: {}\n", template.required_tools.join(", ")));
+                            skills_part.push_str(&format!(
+                                "  Tools needed: {}\n",
+                                template.required_tools.join(", ")
+                            ));
                         }
                         if !template.example.is_empty() {
                             skills_part.push_str(&format!("  Example: {}\n", template.example));
@@ -509,7 +554,10 @@ fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_mess
             let mut synergy_insights: Vec<String> = Vec::new();
             for i in 0..active_skills.len() {
                 for j in (i + 1)..active_skills.len() {
-                    if let Some(score) = ctx.skill_synergy.get_pair_synergy(&active_skills[i], &active_skills[j]) {
+                    if let Some(score) = ctx
+                        .skill_synergy
+                        .get_pair_synergy(&active_skills[i], &active_skills[j])
+                    {
                         if score.confidence >= 0.3 && score.score > 0.2 {
                             synergy_insights.push(format!(
                                 "- {} + {}: {} (confidence: {:.0}%)",
@@ -535,7 +583,9 @@ fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_mess
 
     // 1e. Tool Sequence Advisor - context-aware tool sequencing recommendations
     // Analyze what the user is trying to do and recommend specific tool sequences
-    let tool_sequence_prompt = ctx.tool_sequence_advisor.generate_prompt_section(current_message);
+    let tool_sequence_prompt = ctx
+        .tool_sequence_advisor
+        .generate_prompt_section(current_message);
     if !tool_sequence_prompt.is_empty() {
         parts.push(tool_sequence_prompt);
     }
@@ -548,7 +598,9 @@ fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_mess
     // 3. Memory - relevant facts from long-term memory
     // Use message-relevant search to find facts related to the current conversation
     // This helps the agent recall relevant information even from past sessions
-    let relevance_memory_prompt = ctx.memory_manager.generate_context_prompt(current_message, 5);
+    let relevance_memory_prompt = ctx
+        .memory_manager
+        .generate_context_prompt(current_message, 5);
     if !relevance_memory_prompt.is_empty() {
         parts.push(relevance_memory_prompt);
     }
@@ -567,7 +619,9 @@ fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_mess
     // 3c. Cross-session accomplishments - relevant accomplishments from other sessions
     // Find accomplishments from past sessions that are relevant to the current task
     // This helps the Agent understand what the user has accomplished in similar situations
-    let accomplishments_prompt = ctx.session_accomplishments.find_relevant_accomplishments(current_message, session_key, 5);
+    let accomplishments_prompt =
+        ctx.session_accomplishments
+            .find_relevant_accomplishments(current_message, session_key, 5);
     if !accomplishments_prompt.is_empty() {
         parts.push(accomplishments_prompt);
     }
@@ -580,14 +634,18 @@ fn generate_context_prompt(ctx: &HandlerContext, session_key: &str, current_mess
     }
 
     // 4b. Self-Awareness - insights from self-evaluation to help agent improve
-    let self_awareness = ctx.self_evaluation_manager.generate_self_awareness_prompt(session_key);
+    let self_awareness = ctx
+        .self_evaluation_manager
+        .generate_self_awareness_prompt(session_key);
     if !self_awareness.is_empty() {
         parts.push(self_awareness);
     }
 
     // 4c. User Feedback Guidance - synthesized guidance from user thumbs up/down feedback
     // This provides a closed feedback loop: user ratings directly inform agent behavior
-    let feedback_guidance = ctx.turn_feedback_manager.generate_feedback_guidance(session_key);
+    let feedback_guidance = ctx
+        .turn_feedback_manager
+        .generate_feedback_guidance(session_key);
     if !feedback_guidance.is_empty() {
         parts.push(feedback_guidance);
     }
@@ -679,12 +737,14 @@ async fn handle_sessions_delete(
 
     // Prevent deleting the main session
     if session_key == "main" {
-        return Err(Error::Protocol("Cannot delete the main session".to_string()));
+        return Err(Error::Protocol(
+            "Cannot delete the main session".to_string(),
+        ));
     }
 
     // Remove from session manager
     let removed = ctx.session_manager.remove(&session_key);
-    
+
     if removed.is_none() {
         return Err(Error::SessionNotFound(session_key.to_string()));
     }
@@ -717,13 +777,14 @@ async fn handle_session_rename(
         .get("label")
         .and_then(|v| v.as_str().map(String::from))
         .or_else(|| {
-            params.get("label")
+            params
+                .get("label")
                 .and_then(|v| v.as_str().map(String::from))
         });
 
     // Update session label
     let success = ctx.session_manager.rename(&session_key, new_label.clone());
-    
+
     if !success {
         return Err(Error::SessionNotFound(session_key.to_string()));
     }
@@ -750,7 +811,7 @@ async fn handle_session_cancel(
 
     // Try to cancel the turn
     let was_active = ctx.agent.cancel_turn(session_key);
-    
+
     if was_active {
         // Emit cancellation event
         ctx.event_emitter.emit(Event::TurnCancelled {
@@ -778,12 +839,12 @@ async fn handle_session_confirm_action(
         .get("sessionKey")
         .and_then(|v| v.as_str())
         .unwrap_or("main");
-    
+
     let plan_id = params
         .get("planId")
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("planId required".to_string()))?;
-    
+
     let confirmed = params
         .get("confirmed")
         .and_then(|v| v.as_bool())
@@ -791,7 +852,7 @@ async fn handle_session_confirm_action(
 
     // Try to confirm/deny the action
     let action_confirmed = ctx.agent.confirm_action(session_key, plan_id, confirmed);
-    
+
     if action_confirmed {
         info!(session_id = %session_key, plan_id = %plan_id, confirmed = confirmed, "Action plan confirmation processed");
     } else {
@@ -818,7 +879,7 @@ async fn handle_session_instructions_get(
         .unwrap_or("main");
 
     let instructions = ctx.session_manager.get_instructions(session_key);
-    
+
     Ok(serde_json::json!({
         "sessionId": session_key,
         "instructions": instructions,
@@ -835,14 +896,16 @@ async fn handle_session_instructions_set(
         .get("sessionKey")
         .and_then(|v| v.as_str())
         .unwrap_or("main");
-    
+
     let instructions = params
         .get("instructions")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
 
-    let success = ctx.session_manager.set_instructions(session_key, instructions.clone());
-    
+    let success = ctx
+        .session_manager
+        .set_instructions(session_key, instructions.clone());
+
     if success {
         info!(session_id = %session_key, "Session instructions updated");
     } else {
@@ -867,20 +930,21 @@ async fn handle_sessions_send(
         .get("sessionKey")
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("sessionKey required".to_string()))?;
-    
+
     let message = params
         .get("message")
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("message required".to_string()))?;
 
-    debug!("[{}] Session {} received message: {}", request_id, session_key, message);
-    
-    // Add to history
-    ctx.history_manager.add_message(
-        session_key,
-        crate::types::Message::user(message),
+    debug!(
+        "[{}] Session {} received message: {}",
+        request_id, session_key, message
     );
-    
+
+    // Add to history
+    ctx.history_manager
+        .add_message(session_key, crate::types::Message::user(message));
+
     // Forward to agent
     ctx.agent.send_message(session_key, message, None).await?;
 
@@ -920,14 +984,12 @@ async fn handle_agent_turn(
     });
 
     // Add user message to history
-    ctx.history_manager.add_message(
-        session_key,
-        crate::types::Message::user(message),
-    );
+    ctx.history_manager
+        .add_message(session_key, crate::types::Message::user(message));
 
     // Generate context prompt (skills + session notes) for this session
     let skill_prompt = generate_context_prompt(ctx, session_key, message);
-    
+
     // Emit thinking event
     ctx.event_emitter.emit(Event::TurnThinking {
         session_id: session_key.to_string(),
@@ -936,19 +998,22 @@ async fn handle_agent_turn(
     // Use streaming mode to get partial text updates
     let session_id_clone = session_key.to_string();
     let event_emitter_clone = ctx.event_emitter.clone();
-    
-    let response: Result<String> = ctx.agent.send_message_streaming(
-        session_key,
-        message,
-        &[],
-        skill_prompt.as_deref(),
-        move |chunk| {
-            event_emitter_clone.emit(Event::AssistantPartial {
-                session_id: session_id_clone.clone(),
-                text: chunk,
-            });
-        },
-    ).await;
+
+    let response: Result<String> = ctx
+        .agent
+        .send_message_streaming(
+            session_key,
+            message,
+            &[],
+            skill_prompt.as_deref(),
+            move |chunk| {
+                event_emitter_clone.emit(Event::AssistantPartial {
+                    session_id: session_id_clone.clone(),
+                    text: chunk,
+                });
+            },
+        )
+        .await;
 
     // Calculate turn duration
     let turn_duration = turn_start_time.elapsed().as_millis() as u64;
@@ -983,10 +1048,8 @@ async fn handle_agent_turn(
     let turn_id = uuid::Uuid::new_v4().to_string();
 
     // Add assistant response to history
-    ctx.history_manager.add_message(
-        session_key,
-        crate::types::Message::assistant(&response),
-    );
+    ctx.history_manager
+        .add_message(session_key, crate::types::Message::assistant(&response));
 
     // Emit assistant text event
     ctx.event_emitter.emit(Event::AssistantText {
@@ -1005,7 +1068,7 @@ async fn handle_agent_turn(
     // Record turn in history (with tool executions and token usage)
     let tool_executions = ctx.agent.take_tool_executions();
     let token_usage = ctx.agent.take_token_usage();
-    
+
     // Emit token usage event if available
     if let Some(ref usage) = token_usage {
         ctx.event_emitter.emit(Event::TurnUsage {
@@ -1015,7 +1078,7 @@ async fn handle_agent_turn(
             total_tokens: usage.total_tokens,
         });
     }
-    
+
     let turn_record = crate::agent::TurnHistoryManager::record_turn_with_id(
         &ctx.turn_history,
         &turn_id,
@@ -1027,24 +1090,28 @@ async fn handle_agent_turn(
         tool_executions,
         token_usage,
     );
-    
+
     // Evaluate the turn and store the evaluation
     let evaluation = ctx.self_evaluation_manager.evaluate_turn(&turn_record);
-    
+
     // Emit self-evaluation event
     ctx.event_emitter.emit(Event::SelfEvaluation {
         session_id: session_key.to_string(),
         turn_id: turn_record.id.clone(),
         overall_score: evaluation.overall_score,
-        dimension_scores: evaluation.dimension_scores.iter().map(|ds| crate::gateway::events::DimensionScoreEvent {
-            dimension: ds.dimension.display_name().to_string(),
-            score: ds.score,
-            reason: ds.reason.clone(),
-        }).collect(),
+        dimension_scores: evaluation
+            .dimension_scores
+            .iter()
+            .map(|ds| crate::gateway::events::DimensionScoreEvent {
+                dimension: ds.dimension.display_name().to_string(),
+                score: ds.score,
+                reason: ds.reason.clone(),
+            })
+            .collect(),
         strengths: evaluation.strengths.clone(),
         weaknesses: evaluation.weaknesses.clone(),
     });
-    
+
     ctx.turn_history.record(turn_record.clone());
 
     // Store turn_id for response (so client can reference it for feedback)
@@ -1054,13 +1121,21 @@ async fn handle_agent_turn(
     if let Some(mut learner) = ctx.tool_pattern_learner.try_write() {
         learner.update_with_turn(&turn_record);
     }
-    
+
     // Generate and emit turn summary
-    let tool_executions_summary: Vec<(String, String, bool, u64)> = turn_record.tools
+    let tool_executions_summary: Vec<(String, String, bool, u64)> = turn_record
+        .tools
         .iter()
-        .map(|t| (t.name.clone(), t.output_preview.clone(), t.success, t.duration_ms))
+        .map(|t| {
+            (
+                t.name.clone(),
+                t.output_preview.clone(),
+                t.success,
+                t.duration_ms,
+            )
+        })
         .collect();
-    
+
     let turn_summary = crate::agent::turn_summary::generate_turn_summary(
         session_key,
         &turn_record.id,
@@ -1070,7 +1145,8 @@ async fn handle_agent_turn(
     );
 
     // Record accomplishments from turn summary (before event emission since it moves tool_summaries)
-    ctx.session_accomplishments.record_from_turn_summary(session_key, &turn_summary);
+    ctx.session_accomplishments
+        .record_from_turn_summary(session_key, &turn_summary);
 
     ctx.event_emitter.emit(Event::TurnSummary {
         session_id: session_key.to_string(),
@@ -1086,8 +1162,10 @@ async fn handle_agent_turn(
     // Analyze session quality and emit event
     let turns = ctx.turn_history.get_turn_records(session_key);
     let evaluations = ctx.self_evaluation_manager.get_by_session(session_key);
-    let quality = ctx.session_quality_manager.analyze_session(session_key, &turns, &evaluations);
-    
+    let quality = ctx
+        .session_quality_manager
+        .analyze_session(session_key, &turns, &evaluations);
+
     ctx.event_emitter.emit(Event::SessionQuality {
         session_id: session_key.to_string(),
         quality_score: quality.quality_score,
@@ -1100,14 +1178,21 @@ async fn handle_agent_turn(
     });
 
     // Update context health monitor and emit health event
-    let message_count = ctx.history_manager.get(session_key)
+    let message_count = ctx
+        .history_manager
+        .get(session_key)
         .map(|h| h.read().get_messages().len())
         .unwrap_or(0);
-    
+
     let context_composition = crate::agent::context_health::ContextComposition {
-        system_prompt_tokens: skill_prompt.as_ref().map(|p| ContextManager::estimate_tokens(p)).unwrap_or(0),
+        system_prompt_tokens: skill_prompt
+            .as_ref()
+            .map(|p| ContextManager::estimate_tokens(p))
+            .unwrap_or(0),
         skills_tokens: ctx.skill_manager.get_active_skills(session_key).len() * 500, // rough estimate
-        history_tokens: ctx.history_manager.get(session_key)
+        history_tokens: ctx
+            .history_manager
+            .get(session_key)
             .map(|h| {
                 let guard = h.read();
                 let msgs = guard.get_messages();
@@ -1115,17 +1200,17 @@ async fn handle_agent_turn(
             })
             .unwrap_or(0),
         memory_tokens: 500, // rough estimate for memory context
-        notes_tokens: 200, // rough estimate for notes
-        total_tokens: 0, // will be calculated
+        notes_tokens: 200,  // rough estimate for notes
+        total_tokens: 0,    // will be calculated
         max_tokens: ctx.context_health_monitor.available_tokens(),
         utilization_pct: 0.0, // will be calculated
     };
-    
+
     // Calculate total and utilization
-    let total = context_composition.system_prompt_tokens 
-        + context_composition.skills_tokens 
-        + context_composition.history_tokens 
-        + context_composition.memory_tokens 
+    let total = context_composition.system_prompt_tokens
+        + context_composition.skills_tokens
+        + context_composition.history_tokens
+        + context_composition.memory_tokens
         + context_composition.notes_tokens;
     let max_tokens = ctx.context_health_monitor.available_tokens();
     let utilization_pct = if max_tokens > 0 {
@@ -1133,17 +1218,19 @@ async fn handle_agent_turn(
     } else {
         0.0
     };
-    
+
     let final_composition = crate::agent::context_health::ContextComposition {
         total_tokens: total,
         utilization_pct,
         ..context_composition
     };
-    
-    ctx.context_health_monitor.update_composition(final_composition.clone());
-    ctx.context_health_monitor.set_session(Some(session_key.to_string()));
+
+    ctx.context_health_monitor
+        .update_composition(final_composition.clone());
+    ctx.context_health_monitor
+        .set_session(Some(session_key.to_string()));
     ctx.context_health_monitor.record_turn();
-    
+
     // Generate and emit context health event
     let health_report = ctx.context_health_monitor.generate_report();
     ctx.event_emitter.emit(Event::ContextHealth {
@@ -1182,43 +1269,49 @@ async fn handle_agent_turn(
         advisor.set_session(session_key.to_string());
         // Use comprehensive health data integration
         advisor.update_with_health_data(&health_report, message_count);
-        
+
         // Generate and emit context advice as suggestions
         let advice_list = advisor.generate_advice();
         if !advice_list.is_empty() {
-            let suggestions: Vec<_> = advice_list.iter().map(|a| crate::agent::Suggestion {
-                id: a.id.clone(),
-                suggestion_type: crate::agent::SuggestionType::Context,
-                title: format!("[{}] {}", a.category, a.title),
-                description: format!("{}\n\n建议: {}", a.explanation, a.suggestion),
-                action_label: "查看详情".to_string(),
-                action_data: None,
-                confidence: (a.severity as f32 / 3.0).clamp(0.3, 1.0),
-                created_at: a.timestamp,
-                triggered_by: Some(vec![a.trigger_pattern.clone()]),
-            }).collect();
-            
+            let suggestions: Vec<_> = advice_list
+                .iter()
+                .map(|a| crate::agent::Suggestion {
+                    id: a.id.clone(),
+                    suggestion_type: crate::agent::SuggestionType::Context,
+                    title: format!("[{}] {}", a.category, a.title),
+                    description: format!("{}\n\n建议: {}", a.explanation, a.suggestion),
+                    action_label: "查看详情".to_string(),
+                    action_data: None,
+                    confidence: (a.severity as f32 / 3.0).clamp(0.3, 1.0),
+                    created_at: a.timestamp,
+                    triggered_by: Some(vec![a.trigger_pattern.clone()]),
+                })
+                .collect();
+
             if !suggestions.is_empty() {
                 ctx.event_emitter.emit(Event::SuggestionGenerated {
                     session_id: session_key.to_string(),
                     suggestions,
                 });
             }
-            
+
             // Emit urgent context advice as a separate high-priority event
             let urgent_advice = advisor.get_urgent_advice();
             if !urgent_advice.is_empty() {
-                let urgent_items: Vec<_> = urgent_advice.iter().map(|a| crate::gateway::events::UrgentAdviceItem {
-                    id: a.id.clone(),
-                    category: a.category.clone(),
-                    severity: a.severity,
-                    is_urgent: a.is_urgent,
-                    title: a.title.clone(),
-                    explanation: a.explanation.clone(),
-                    suggestion: a.suggestion.clone(),
-                    trigger_pattern: a.trigger_pattern.clone(),
-                }).collect();
-                
+                let urgent_items: Vec<_> = urgent_advice
+                    .iter()
+                    .map(|a| crate::gateway::events::UrgentAdviceItem {
+                        id: a.id.clone(),
+                        category: a.category.clone(),
+                        severity: a.severity,
+                        is_urgent: a.is_urgent,
+                        title: a.title.clone(),
+                        explanation: a.explanation.clone(),
+                        suggestion: a.suggestion.clone(),
+                        trigger_pattern: a.trigger_pattern.clone(),
+                    })
+                    .collect();
+
                 ctx.event_emitter.emit(Event::UrgentContextAdvice {
                     session_id: session_key.to_string(),
                     advice: urgent_items,
@@ -1230,7 +1323,9 @@ async fn handle_agent_turn(
     // Auto-extract facts from conversation into long-term memory
     // Combine user message and assistant response for analysis
     let conversation_text = format!("{}\n\n{}", message, response);
-    let extracted_count = ctx.memory_manager.auto_extract(&conversation_text, session_key);
+    let extracted_count = ctx
+        .memory_manager
+        .auto_extract(&conversation_text, session_key);
     if extracted_count > 0 {
         tracing::debug!(
             session_id = %session_key,
@@ -1249,7 +1344,9 @@ async fn handle_agent_turn(
     let suggestions = {
         let engine = ctx.get_suggestion_engine(session_key);
         let mut engine = engine.write();
-        let history = ctx.history_manager.get(session_key)
+        let history = ctx
+            .history_manager
+            .get(session_key)
             .map(|h| h.read().get_messages().to_vec())
             .unwrap_or_default();
         engine.generate_suggestions(&history, &response)
@@ -1263,7 +1360,8 @@ async fn handle_agent_turn(
 
     // Store suggestions in manager for tracking
     if !filtered_suggestions.is_empty() {
-        ctx.suggestion_manager.set_suggestions(session_key, filtered_suggestions.clone());
+        ctx.suggestion_manager
+            .set_suggestions(session_key, filtered_suggestions.clone());
     }
 
     // Emit suggestion generated event if we have suggestions
@@ -1278,10 +1376,13 @@ async fn handle_agent_turn(
     let skill_recommendations = {
         let registry = ctx.skill_manager.skill_registry();
         let recommender = crate::agent::SkillRecommender::new(registry);
-        let history = ctx.history_manager.get(session_key)
+        let history = ctx
+            .history_manager
+            .get(session_key)
             .map(|h| h.read().get_messages().to_vec())
             .unwrap_or_default();
-        let history_tuples: Vec<(String, String)> = history.iter()
+        let history_tuples: Vec<(String, String)> = history
+            .iter()
             .map(|m| {
                 let role = match m.role {
                     crate::types::Role::User => "user",
@@ -1312,7 +1413,8 @@ async fn handle_agent_turn(
     tokio::spawn(async move {
         // Get session history
         if let Some(history) = history_manager_clone.get(&session_key_clone) {
-            let messages: Vec<(String, String)> = history.read()
+            let messages: Vec<(String, String)> = history
+                .read()
                 .get_messages()
                 .iter()
                 .map(|m| {
@@ -1327,7 +1429,10 @@ async fn handle_agent_turn(
                 .collect();
 
             // Attempt to summarize and record (will fail gracefully if conditions not met)
-            if let Err(e) = agent_clone.summarize_and_record(&session_key_clone, &messages).await {
+            if let Err(e) = agent_clone
+                .summarize_and_record(&session_key_clone, &messages)
+                .await
+            {
                 // Summarization failure is non-critical, just log
                 tracing::debug!(session_id = %session_key_clone, error = %e, "Summarization skipped");
             }
@@ -1339,11 +1444,12 @@ async fn handle_agent_turn(
     let active_skills = ctx.skill_manager.get_active_skills(session_key);
     let turn_success = !response.is_empty();
     // Check if any accomplishment was recorded for this session
-    let had_accomplishment = ctx.session_accomplishments
+    let had_accomplishment = ctx
+        .session_accomplishments
         .get_summary(session_key)
         .map(|s| s.stats.total_count > 0)
         .unwrap_or(false);
-    
+
     ctx.skill_tracker.record_turn_skills(
         &turn_id_for_response,
         session_key,
@@ -1353,7 +1459,8 @@ async fn handle_agent_turn(
     );
 
     // Record skill synergy data for this turn
-    ctx.skill_synergy.record_turn(&active_skills, turn_success, had_accomplishment);
+    ctx.skill_synergy
+        .record_turn(&active_skills, turn_success, had_accomplishment);
 
     Ok(serde_json::json!({
         "text": response,
@@ -1447,7 +1554,10 @@ async fn handle_tool_execute(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("tool name required".to_string()))?;
 
-    let tool_input = params.get("input").cloned().unwrap_or(serde_json::Value::Null);
+    let tool_input = params
+        .get("input")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
 
     debug!("[{}] Tool execute: {}", request_id, tool_name);
 
@@ -1461,13 +1571,10 @@ async fn handle_tool_execute(
 }
 
 /// Handle status
-async fn handle_status(
-    ctx: &HandlerContext,
-    _id: Option<String>,
-) -> Result<serde_json::Value> {
+async fn handle_status(ctx: &HandlerContext, _id: Option<String>) -> Result<serde_json::Value> {
     let config = ctx.config.read();
     let agent_config = &config.agent;
-    
+
     Ok(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "model": agent_config.model,
@@ -1481,14 +1588,14 @@ async fn handle_agent_circuit_breaker(
     _id: Option<String>,
 ) -> Result<serde_json::Value> {
     use crate::agent::retry::CircuitState;
-    
+
     let state = ctx.agent.circuit_breaker_state();
     let state_str = match state {
         CircuitState::Closed => "closed",
         CircuitState::Open => "open",
         CircuitState::HalfOpen => "half_open",
     };
-    
+
     Ok(serde_json::json!({
         "state": state_str,
     }))
@@ -1512,7 +1619,7 @@ async fn handle_task_create(
 
     let task_handle = ctx.task_manager.create_task(description, session_id).await;
     let task = task_handle.read();
-    
+
     let summary = crate::agent::TaskSummary::from(&*task);
 
     info!(task_id = %task.id, description = %description, "Created task");
@@ -1573,7 +1680,10 @@ async fn handle_task_get(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("taskId required".to_string()))?;
 
-    let task_handle = ctx.task_manager.get_task(task_id).await
+    let task_handle = ctx
+        .task_manager
+        .get_task(task_id)
+        .await
         .ok_or_else(|| Error::Protocol(format!("Task not found: {}", task_id)))?;
 
     let task = task_handle.read();
@@ -1693,9 +1803,13 @@ async fn handle_scheduled_create(
             let cron_expression = params
                 .get("cronExpression")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| Error::Protocol("cronExpression required for cron schedule".to_string()))?;
-            
-            let handle = ctx.scheduler.add_cron(name, cron_expression, task_description, session_id)
+                .ok_or_else(|| {
+                    Error::Protocol("cronExpression required for cron schedule".to_string())
+                })?;
+
+            let handle = ctx
+                .scheduler
+                .add_cron(name, cron_expression, task_description, session_id)
                 .map_err(Error::Protocol)?;
             let id = handle.read().id.clone();
             id
@@ -1704,19 +1818,27 @@ async fn handle_scheduled_create(
             let interval_seconds = params
                 .get("intervalSeconds")
                 .and_then(|v| v.as_u64())
-                .ok_or_else(|| Error::Protocol("intervalSeconds required for interval schedule".to_string()))?;
-            
-            let handle = ctx.scheduler.add_interval(name, interval_seconds, task_description, session_id);
+                .ok_or_else(|| {
+                    Error::Protocol("intervalSeconds required for interval schedule".to_string())
+                })?;
+
+            let handle =
+                ctx.scheduler
+                    .add_interval(name, interval_seconds, task_description, session_id);
             let id = handle.read().id.clone();
             id
         }
-        _ => return Err(Error::Protocol(
-            format!("Invalid scheduleType: {}. Must be 'cron' or 'interval'", schedule_type)
-        )),
+        _ => {
+            return Err(Error::Protocol(format!(
+                "Invalid scheduleType: {}. Must be 'cron' or 'interval'",
+                schedule_type
+            )))
+        }
     };
 
-    let schedule = ctx.scheduler.get(&schedule_id)
-        .ok_or_else(|| Error::Protocol(format!("Failed to get created schedule: {}", schedule_id)))?;
+    let schedule = ctx.scheduler.get(&schedule_id).ok_or_else(|| {
+        Error::Protocol(format!("Failed to get created schedule: {}", schedule_id))
+    })?;
     let st = schedule.read();
     let summary = crate::agent::ScheduledTaskSummary::from(&*st);
 
@@ -1767,7 +1889,9 @@ async fn handle_scheduled_get(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("scheduleId required".to_string()))?;
 
-    let schedule = ctx.scheduler.get(schedule_id)
+    let schedule = ctx
+        .scheduler
+        .get(schedule_id)
         .ok_or_else(|| Error::Protocol(format!("Schedule not found: {}", schedule_id)))?;
 
     let st = schedule.read();
@@ -1804,8 +1928,7 @@ async fn handle_scheduled_pause(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("scheduleId required".to_string()))?;
 
-    ctx.scheduler.pause(schedule_id)
-        .map_err(Error::Protocol)?;
+    ctx.scheduler.pause(schedule_id).map_err(Error::Protocol)?;
 
     info!(schedule_id = %schedule_id, "Paused scheduled task");
 
@@ -1826,8 +1949,7 @@ async fn handle_scheduled_resume(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("scheduleId required".to_string()))?;
 
-    ctx.scheduler.resume(schedule_id)
-        .map_err(Error::Protocol)?;
+    ctx.scheduler.resume(schedule_id).map_err(Error::Protocol)?;
 
     info!(schedule_id = %schedule_id, "Resumed scheduled task");
 
@@ -1871,8 +1993,7 @@ async fn handle_scheduled_enable(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("scheduleId required".to_string()))?;
 
-    ctx.scheduler.enable(schedule_id)
-        .map_err(Error::Protocol)?;
+    ctx.scheduler.enable(schedule_id).map_err(Error::Protocol)?;
 
     info!(schedule_id = %schedule_id, "Enabled scheduled task");
 
@@ -1893,7 +2014,8 @@ async fn handle_scheduled_disable(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("scheduleId required".to_string()))?;
 
-    ctx.scheduler.disable(schedule_id)
+    ctx.scheduler
+        .disable(schedule_id)
         .map_err(Error::Protocol)?;
 
     info!(schedule_id = %schedule_id, "Disabled scheduled task");
@@ -1915,7 +2037,9 @@ async fn handle_scheduled_fire_now(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Protocol("scheduleId required".to_string()))?;
 
-    ctx.scheduler.fire_now(schedule_id).await
+    ctx.scheduler
+        .fire_now(schedule_id)
+        .await
         .map_err(Error::Protocol)?;
 
     info!(schedule_id = %schedule_id, "Manually fired scheduled task");
@@ -1985,11 +2109,16 @@ async fn handle_session_notes_update(
         .ok_or_else(|| Error::Protocol("noteId required".to_string()))?;
 
     let update = crate::agent::session_notes::SessionNoteUpdate {
-        content: params.get("content").and_then(|v| v.as_str()).map(String::from),
+        content: params
+            .get("content")
+            .and_then(|v| v.as_str())
+            .map(String::from),
         pinned: params.get("pinned").and_then(|v| v.as_bool()),
         tags: params.get("tags").and_then(|v| {
             v.as_array().map(|arr| {
-                arr.iter().filter_map(|x| x.as_str().map(String::from)).collect()
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
             })
         }),
     };
@@ -2139,12 +2268,20 @@ async fn handle_summarizer_config_set(
     _id: Option<String>,
     params: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let min_messages = params.get("minMessages").and_then(|v| v.as_u64()).map(|v| v as usize);
-    let token_threshold = params.get("tokenThreshold").and_then(|v| v.as_u64()).map(|v| v as usize);
+    let min_messages = params
+        .get("minMessages")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize);
+    let token_threshold = params
+        .get("tokenThreshold")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize);
     let enabled = params.get("enabled").and_then(|v| v.as_bool());
 
-    let updated = ctx.agent.update_summarizer_config(min_messages, token_threshold, enabled);
-    
+    let updated = ctx
+        .agent
+        .update_summarizer_config(min_messages, token_threshold, enabled);
+
     Ok(serde_json::json!({
         "config": {
             "minMessages": updated.min_messages,
@@ -2160,22 +2297,28 @@ async fn handle_summarizer_history_list(
     _id: Option<String>,
     params: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let limit: usize = params.get("limit")
+    let limit: usize = params
+        .get("limit")
         .and_then(|v| v.as_u64())
         .map(|v| v as usize)
         .unwrap_or(100);
-    
+
     let history = ctx.agent.get_summary_history(limit);
-    let entries: Vec<_> = history.into_iter().map(|e| serde_json::json!({
-        "sessionId": e.session_id,
-        "messagesSummarized": e.messages_summarized,
-        "originalTokens": e.original_tokens,
-        "summaryTokens": e.summary_tokens,
-        "compressionRatio": e.compression_ratio,
-        "topics": e.topics,
-        "createdAt": e.created_at.to_rfc3339(),
-    })).collect();
-    
+    let entries: Vec<_> = history
+        .into_iter()
+        .map(|e| {
+            serde_json::json!({
+                "sessionId": e.session_id,
+                "messagesSummarized": e.messages_summarized,
+                "originalTokens": e.original_tokens,
+                "summaryTokens": e.summary_tokens,
+                "compressionRatio": e.compression_ratio,
+                "topics": e.topics,
+                "createdAt": e.created_at.to_rfc3339(),
+            })
+        })
+        .collect();
+
     Ok(serde_json::json!({
         "entries": entries,
         "count": entries.len(),
@@ -2200,10 +2343,7 @@ async fn handle_summarizer_stats(
 }
 
 /// Handle shutdown
-async fn handle_shutdown(
-    ctx: &HandlerContext,
-    _id: Option<String>,
-) -> Result<serde_json::Value> {
+async fn handle_shutdown(ctx: &HandlerContext, _id: Option<String>) -> Result<serde_json::Value> {
     info!("Gateway shutdown requested");
     let _ = ctx.shutdown_tx.send(());
     Ok(serde_json::json!({ "shuttingDown": true }))

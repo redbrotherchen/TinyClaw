@@ -1,0 +1,10 @@
+#!/bin/bash
+
+source "$(dirname "$0")/common"
+
+log_step "uninstall_init 开始"
+
+stop_tinyclaw
+
+install_log "uninstall_init 完成"
+exit 0

@@ -73,11 +73,11 @@ impl MetricsCollector {
         {
             let mut system = self.system.write();
             system.requests_total += 1;
-            system.avg_response_time_ms = (
-                system.avg_response_time_ms * (system.requests_total - 1) as f64 
-                + response_time_ms
-            ) / system.requests_total as f64;
-            
+            system.avg_response_time_ms = (system.avg_response_time_ms
+                * (system.requests_total - 1) as f64
+                + response_time_ms)
+                / system.requests_total as f64;
+
             if is_error {
                 system.errors_total += 1;
             }
@@ -88,11 +88,11 @@ impl MetricsCollector {
             let now = Instant::now();
             let mut recent = self.recent_requests.write();
             recent.push(now);
-            
+
             // Keep only requests from the last minute
             let cutoff = now - Duration::from_secs(60);
             recent.retain(|t| *t > cutoff);
-            
+
             let mut system = self.system.write();
             system.requests_per_minute = recent.len() as u64;
         }

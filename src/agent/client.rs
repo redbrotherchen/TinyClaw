@@ -1,8 +1,11 @@
 //! AI Model client with multi-provider support
 
-use crate::agent::context_summarizer::{ContextSummary, SummarizerConfig, SummaryHistoryEntry, SummaryHistoryManager, SummaryHistoryStats};
+use crate::agent::context_summarizer::{
+    ContextSummary, SummarizerConfig, SummaryHistoryEntry, SummaryHistoryManager,
+    SummaryHistoryStats,
+};
+use crate::agent::provider::{self as provider_mod, ChatReply, LlmProvider};
 use crate::agent::retry::{with_retry, CircuitBreaker, CircuitState, RetrySettings};
-use uuid::Uuid;
 use crate::agent::tools::{Tool, ToolExecutor, ToolResult};
 use crate::common::{Error, Result};
 use crate::config::{AgentConfig, ModelProvider};
@@ -18,6 +21,7 @@ use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tracing::{debug, error, info};
+use uuid::Uuid;
 
 /// Anthropic API request
 #[derive(Debug, Serialize, Clone)]
@@ -278,11 +282,18 @@ impl Agent {
     }
 
     /// Update the summarizer configuration
-    pub fn update_summarizer_config(&self, min_messages: Option<usize>, token_threshold: Option<usize>, enabled: Option<bool>) -> SummarizerConfig {
+    pub fn update_summarizer_config(
+        &self,
+        min_messages: Option<usize>,
+        token_threshold: Option<usize>,
+        enabled: Option<bool>,
+    ) -> SummarizerConfig {
         let mut config = self.summarizer_config.write();
         config.update(min_messages, token_threshold, enabled);
-        info!("Summarizer config updated: min_msgs={}, threshold={}, enabled={}",
-              config.min_messages, config.token_threshold, config.enabled);
+        info!(
+            "Summarizer config updated: min_msgs={}, threshold={}, enabled={}",
+            config.min_messages, config.token_threshold, config.enabled
+        );
         config.clone()
     }
 
@@ -293,24 +304,39 @@ impl Agent {
 
     /// Summarize conversation history and record to history.
     /// This is called by the gateway to summarize accumulated context.
-    pub async fn summarize_and_record(&self, session_id: &str, messages: &[(String, String)]) -> Result<ContextSummary> {
+    pub async fn summarize_and_record(
+        &self,
+        session_id: &str,
+        messages: &[(String, String)],
+    ) -> Result<ContextSummary> {
         // Check if summarization is enabled using config getters
         let (enabled, min_messages, token_threshold) = {
             let config = self.summarizer_config.read();
-            (config.is_enabled(), config.min_messages(), config.token_threshold())
+            (
+                config.is_enabled(),
+                config.min_messages(),
+                config.token_threshold(),
+            )
         };
 
         if !enabled {
             return Err(Error::Agent("Summarization is disabled".into()));
         }
         if messages.len() < min_messages {
-            return Err(Error::Agent(format!("Not enough messages to summarize: {} < {}", messages.len(), min_messages)));
+            return Err(Error::Agent(format!(
+                "Not enough messages to summarize: {} < {}",
+                messages.len(),
+                min_messages
+            )));
         }
 
         // Estimate tokens and check threshold
         let estimated_tokens: usize = messages.iter().map(|(_, c)| c.len() / 4).sum();
         if estimated_tokens < token_threshold {
-            return Err(Error::Agent(format!("Token threshold not reached: {} < {}", estimated_tokens, token_threshold)));
+            return Err(Error::Agent(format!(
+                "Token threshold not reached: {} < {}",
+                estimated_tokens, token_threshold
+            )));
         }
 
         // Format messages for summarization
@@ -384,7 +410,10 @@ CONVERSATION TO SUMMARIZE:
     }
 
     /// Parse structured info (topics, decisions, tools) from summary text
-    fn parse_summary_structured_info(&self, summary_text: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
+    fn parse_summary_structured_info(
+        &self,
+        summary_text: &str,
+    ) -> (Vec<String>, Vec<String>, Vec<String>) {
         let mut topics = Vec::new();
         let mut decisions = Vec::new();
         let mut tools = Vec::new();
@@ -394,20 +423,42 @@ CONVERSATION TO SUMMARIZE:
 
             if line.starts_with("TOPICS:") {
                 let t = line.strip_prefix("TOPICS:").unwrap_or("");
-                topics = t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                topics = t
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
             if line.starts_with("- ") {
                 decisions.push(line.strip_prefix("- ").unwrap_or(line).to_string());
             }
             if line.starts_with("TOOLS:") {
                 let t = line.strip_prefix("TOOLS:").unwrap_or("");
-                tools = t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                tools = t
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
         }
 
         // Also extract tool names mentioned in the summary if not already captured
-        let tool_keywords = ["read_file", "write_file", "exec", "http_request", "list_dir",
-                            "grep", "find", "glob", "cp", "mv", "rm", "cat", "mkdir", "touch"];
+        let tool_keywords = [
+            "read_file",
+            "write_file",
+            "exec",
+            "http_request",
+            "list_dir",
+            "grep",
+            "find",
+            "glob",
+            "cp",
+            "mv",
+            "rm",
+            "cat",
+            "mkdir",
+            "touch",
+        ];
         for tool in tool_keywords {
             if summary_text.contains(tool) && !tools.contains(&tool.to_string()) {
                 tools.push(tool.to_string());
@@ -434,7 +485,11 @@ CONVERSATION TO SUMMARIZE:
 
     /// Set an action plan waiting for confirmation and return a receiver to wait on.
     /// Returns the plan_id and a oneshot receiver.
-    fn set_pending_action_plan(&self, plan_id: String, tools: Vec<crate::gateway::events::ToolCallPreview>) -> oneshot::Receiver<bool> {
+    fn set_pending_action_plan(
+        &self,
+        plan_id: String,
+        tools: Vec<crate::gateway::events::ToolCallPreview>,
+    ) -> oneshot::Receiver<bool> {
         let (tx, rx) = oneshot::channel();
         let plan = PendingActionPlan {
             plan_id,
@@ -453,7 +508,10 @@ CONVERSATION TO SUMMARIZE:
     /// Get the plan_id of the current pending action plan, if any
     #[allow(dead_code)]
     fn get_pending_plan_id(&self) -> Option<String> {
-        self.pending_action_plan.read().as_ref().map(|p| p.plan_id.clone())
+        self.pending_action_plan
+            .read()
+            .as_ref()
+            .map(|p| p.plan_id.clone())
     }
 
     /// Take and clear the tool executions recorded during the last turn.
@@ -479,7 +537,14 @@ CONVERSATION TO SUMMARIZE:
     }
 
     /// Record a tool execution during message processing.
-    fn record_tool_execution(&self, name: String, input: serde_json::Value, output: String, success: bool, duration_ms: u64) {
+    fn record_tool_execution(
+        &self,
+        name: String,
+        input: serde_json::Value,
+        output: String,
+        success: bool,
+        duration_ms: u64,
+    ) {
         let preview = if output.len() > 200 {
             format!("{}...", &output[..200])
         } else {
@@ -569,10 +634,21 @@ CONVERSATION TO SUMMARIZE:
     }
 
     /// Update execution safety configuration
-    pub fn update_safety_config(&self, max_consecutive_turns: Option<usize>, warning_threshold_pct: Option<u8>, safety_action: Option<crate::agent::SafetyAction>, enabled: Option<bool>) -> serde_json::Value {
+    pub fn update_safety_config(
+        &self,
+        max_consecutive_turns: Option<usize>,
+        warning_threshold_pct: Option<u8>,
+        safety_action: Option<crate::agent::SafetyAction>,
+        enabled: Option<bool>,
+    ) -> serde_json::Value {
         let guard = self.safety_manager.read();
         if let Some(ref manager) = *guard {
-            manager.update_config_fields(max_consecutive_turns, warning_threshold_pct, safety_action, enabled);
+            manager.update_config_fields(
+                max_consecutive_turns,
+                warning_threshold_pct,
+                safety_action,
+                enabled,
+            );
             let config = manager.get_config();
             serde_json::json!({
                 "success": true,
@@ -613,7 +689,9 @@ CONVERSATION TO SUMMARIZE:
     /// Emit a tool use event if event emitter is configured
     fn emit_tool_use(&self, tool: &str, input: serde_json::Value) {
         if let Some(emitter) = &self.event_emitter {
-            let session_id = self.get_session_key().unwrap_or_else(|| "unknown".to_string());
+            let session_id = self
+                .get_session_key()
+                .unwrap_or_else(|| "unknown".to_string());
             emitter.emit(crate::gateway::events::Event::AssistantToolUse {
                 session_id,
                 tool: tool.to_string(),
@@ -626,18 +704,19 @@ CONVERSATION TO SUMMARIZE:
     #[allow(dead_code)]
     fn emit_action_plan_preview(&self, tools: Vec<crate::gateway::events::ToolCallPreview>) {
         if let Some(emitter) = &self.event_emitter {
-            let session_id = self.get_session_key().unwrap_or_else(|| "unknown".to_string());
-            emitter.emit(crate::gateway::events::Event::ActionPlanPreview {
-                session_id,
-                tools,
-            });
+            let session_id = self
+                .get_session_key()
+                .unwrap_or_else(|| "unknown".to_string());
+            emitter.emit(crate::gateway::events::Event::ActionPlanPreview { session_id, tools });
         }
     }
 
     /// Emit a tool result event if event emitter is configured
     fn emit_tool_result(&self, tool_call_id: &str, output: &str, _success: bool) {
         if let Some(emitter) = &self.event_emitter {
-            let session_id = self.get_session_key().unwrap_or_else(|| "unknown".to_string());
+            let session_id = self
+                .get_session_key()
+                .unwrap_or_else(|| "unknown".to_string());
             emitter.emit(crate::gateway::events::Event::ToolResult {
                 session_id,
                 tool_call_id: tool_call_id.to_string(),
@@ -711,7 +790,7 @@ CONVERSATION TO SUMMARIZE:
         let safety_manager = self.safety_manager.read();
         if let Some(ref manager) = *safety_manager {
             let result = manager.record_tool_turn(session_id);
-            
+
             match result {
                 crate::agent::SafetyCheckResult::Proceed => true,
                 crate::agent::SafetyCheckResult::Warning => {
@@ -732,7 +811,8 @@ CONVERSATION TO SUMMARIZE:
                 crate::agent::SafetyCheckResult::Halted => {
                     // Already halted, emit event
                     if let Some(ref emitter) = self.event_emitter {
-                        let consecutive_turns = manager.get_state(session_id)
+                        let consecutive_turns = manager
+                            .get_state(session_id)
                             .map(|s| s.consecutive_tool_turns)
                             .unwrap_or(0);
                         emitter.emit(crate::gateway::events::Event::ExecutionSafetyHalted {
@@ -746,7 +826,8 @@ CONVERSATION TO SUMMARIZE:
                 crate::agent::SafetyCheckResult::SafetyEvent(action) => {
                     // Safety limit reached, emit event
                     if let Some(ref emitter) = self.event_emitter {
-                        let consecutive_turns = manager.get_state(session_id)
+                        let consecutive_turns = manager
+                            .get_state(session_id)
                             .map(|s| s.consecutive_tool_turns)
                             .unwrap_or(0);
                         emitter.emit(crate::gateway::events::Event::ExecutionSafetyHalted {
@@ -782,10 +863,10 @@ CONVERSATION TO SUMMARIZE:
 
     /// Execute an HTTP request with circuit breaker protection + retry logic.
     /// Returns error if circuit is open (fast-fail).
-    async fn execute_protected<F, Fut>(&self, f: F) -> std::result::Result<reqwest::Response, Error>
+    async fn execute_protected<F, Fut, T>(&self, f: F) -> std::result::Result<T, Error>
     where
         F: Fn() -> Fut,
-        Fut: std::future::Future<Output = std::result::Result<reqwest::Response, Error>>,
+        Fut: std::future::Future<Output = std::result::Result<T, Error>>,
     {
         // Check circuit breaker first
         if !self.circuit_breaker.is_allowed() {
@@ -810,387 +891,50 @@ CONVERSATION TO SUMMARIZE:
     }
 
     /// Send a message with conversation history and get a response (with tool calling loop)
-///
-/// # Arguments
-/// * `session_key` - Session identifier (unused, kept for API compatibility)
-/// * `message` - User message to send
-/// * `history` - Conversation history to prepend (role, content tuples)
-/// * `skill_prompt` - Optional skill instructions to inject into system prompt
-pub async fn send_message_with_history(
-    &self,
-    _session_key: &str,
-    message: &str,
-    history: &[(String, String)],
-    skill_prompt: Option<&str>,
-) -> Result<String> {
+    ///
+    /// # Arguments
+    /// * `session_key` - Session identifier (unused, kept for API compatibility)
+    /// * `message` - User message to send
+    /// * `history` - Conversation history to prepend (role, content tuples)
+    /// * `skill_prompt` - Optional skill instructions to inject into system prompt
+    pub async fn send_message_with_history(
+        &self,
+        _session_key: &str,
+        message: &str,
+        history: &[(String, String)],
+        skill_prompt: Option<&str>,
+    ) -> Result<String> {
         let config = self.config.read().clone();
 
-        // Determine provider based on model name or explicit config
-        let provider = config.provider.clone().unwrap_or_else(|| {
-            if config.model.starts_with("claude-") || config.model.starts_with("anthropic/") {
-                ModelProvider::Anthropic
-            } else if config.model.starts_with("gpt-") || config.model.starts_with("openai/") {
-                ModelProvider::OpenAI
-            } else {
-                ModelProvider::Ollama
-            }
-        });
+        // Resolve the provider family: explicit `provider_family` string wins,
+        // then the legacy enum, then model-id guessing.
+        let family_hint = config
+            .provider_family
+            .as_deref()
+            .map(|s| s.to_string())
+            .or_else(|| {
+                config.provider.as_ref().map(|p| match p {
+                    ModelProvider::Anthropic => "anthropic".to_string(),
+                    ModelProvider::OpenAI => "openai".to_string(),
+                    ModelProvider::Ollama => "ollama".to_string(),
+                })
+            });
+        let model = config.model.clone();
+        let llm = provider_mod::build_provider(
+            family_hint.as_deref(),
+            &model,
+            config.api_key.clone(),
+            Some(config.api_base.as_str()),
+        );
 
-        // Build messages: prepend history, then add current user message
+        // Build messages: prepend history, then add current user message.
         let mut messages: Vec<serde_json::Value> = history
             .iter()
             .map(HistoryMessage::from)
             .map(|h| h.to_json())
             .collect();
-        
-        messages.push(serde_json::json!({
-            "role": "user",
-            "content": message
-        }));
+        messages.push(serde_json::json!({ "role": "user", "content": message }));
 
-        // Maximum tool call iterations
-        let max_turns = 10;
-        let tools = self.tool_executor.list_tools();
-
-        for turn in 0..max_turns {
-            debug!("Tool loop turn {}", turn + 1);
-
-            match provider {
-                ModelProvider::Anthropic => {
-                    let response = self.send_anthropic_with_tools(&config, &messages, &tools, skill_prompt).await?;
-                    
-                    // Extract token usage from response (only on final turn to avoid overwriting)
-                    if !response["usage"]["input_tokens"].is_null() {
-                        let input_tokens = response["usage"]["input_tokens"].as_u64().unwrap_or(0) as u32;
-                        let output_tokens = response["usage"]["output_tokens"].as_u64().unwrap_or(0) as u32;
-                        self.set_token_usage(Some(TokenUsage {
-                            input_tokens,
-                            output_tokens,
-                            total_tokens: input_tokens + output_tokens,
-                        }));
-                    }
-                    
-                    // Extract text content
-                    let text_content: Option<String> = response["content"]
-                        .as_array()
-                        .and_then(|arr| {
-                            arr.iter()
-                                .filter_map(|c| c.get("text").and_then(|t| t.as_str().map(String::from)))
-                                .next()
-                        });
-
-                    // Check for tool_use in response
-                    let tool_calls = response["content"]
-                        .as_array()
-                        .map(|arr| {
-                            arr.iter().filter_map(|c| c.get("tool_use").cloned()).collect::<Vec<_>>()
-                        })
-                        .map(|v| !v.is_empty())
-                        .unwrap_or(false);
-
-                    if tool_calls {
-                        // Get tool_use blocks
-                        let tool_use_blocks = response["content"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .filter(|c| c.get("tool_use").is_some())
-                            .filter_map(|c| c.get("tool_use").cloned())
-                            .collect::<Vec<_>>();
-
-                        // Add assistant message with tool use
-                        messages.push(serde_json::json!({
-                            "role": "assistant",
-                            "content": tool_use_blocks
-                        }));
-
-                        // Emit action plan preview (shows all planned tools before execution)
-                        let preview_tools: Vec<_> = tool_use_blocks.iter().filter_map(|tb| {
-                            Some(crate::gateway::events::ToolCallPreview {
-                                id: tb["id"].as_str()?.to_string(),
-                                name: tb["name"].as_str()?.to_string(),
-                                input: tb["input"].clone(),
-                            })
-                        }).collect();
-                        
-                        // If tools are planned, wait for user confirmation before executing
-                        let confirmed = if !preview_tools.is_empty() {
-                            let plan_id = Uuid::new_v4().to_string();
-                            let confirm_rx = self.set_pending_action_plan(plan_id.clone(), preview_tools.clone());
-                            
-                            // Emit confirmation request event
-                            let session_id = self.get_session_key().unwrap_or_else(|| "unknown".to_string());
-                            if let Some(emitter) = &self.event_emitter {
-                                emitter.emit(crate::gateway::events::Event::ActionPlanConfirm {
-                                    session_id,
-                                    plan_id,
-                                    tools: preview_tools,
-                                });
-                            }
-                            
-                            // Wait for confirmation (60 second timeout)
-                            // If timeout or error, treat as cancelled
-                            match timeout(Duration::from_secs(60), confirm_rx).await {
-                                Ok(Ok(true)) => true,  // User confirmed
-                                Ok(Ok(false)) => false, // User cancelled
-                                _ => false, // Timeout or error
-                            }
-                        } else {
-                            true  // No tools, no confirmation needed
-                        };
-                        
-                        // Clear pending action plan after confirmation received
-                        self.clear_pending_action_plan();
-                        
-                        // Execute tools only if confirmed
-                        if !confirmed {
-                            // User denied or timeout - return action denied error
-                            return Err(Error::ActionDenied);
-                        }
-                        
-                        // Execute tools and add results
-                        for tool_block in &tool_use_blocks {
-                            let tool_name = tool_block["name"].as_str().unwrap_or("");
-                            let tool_input = tool_block["input"].clone();
-                            
-                            // Emit tool use event
-                            self.emit_tool_use(tool_name, tool_input.clone());
-                            
-                            // Execute tool (with retry for transient errors)
-                            let tool_start = Instant::now();
-                            let (result, retries) = self.tool_executor.execute_with_retry(tool_name, tool_input.clone()).await;
-                            let tool_duration_ms = tool_start.elapsed().as_millis() as u64;
-                            
-                            // Log if retries occurred
-                            if retries > 0 {
-                                debug!(
-                                    tool = %tool_name,
-                                    retries = retries,
-                                    "Tool execution succeeded after {} retries", retries
-                                );
-                            }
-                            
-                            // Format tool result - use structured error report on failure
-                            let content = format_tool_result_content(tool_name, &result);
-                            
-                            // Record tool execution for turn history
-                            self.record_tool_execution(
-                                tool_name.to_string(),
-                                tool_input,
-                                content.clone(),
-                                result.success,
-                                tool_duration_ms,
-                            );
-                            
-                            // Emit tool result event
-                            let tool_call_id = tool_block["id"].as_str().unwrap_or("");
-                            self.emit_tool_result(tool_call_id, &content, result.success);
-                            
-                            // Record tool timing
-                            debug!(
-                                tool = %tool_name,
-                                duration_ms = tool_duration_ms,
-                                success = result.success,
-                                "Tool execution completed"
-                            );
-                            
-                            // Check execution safety after tool execution
-                            let session_id = self.get_session_key().unwrap_or_default();
-                            if !session_id.is_empty() && !self.check_execution_safety(&session_id) {
-                                // Safety limit reached, halt execution
-                                return Err(crate::common::Error::Agent("Execution halted due to safety limit".to_string()));
-                            }
-                            
-                            messages.push(serde_json::json!({
-                                "role": "tool",
-                                "content": content,
-                                "tool_use_id": tool_block["id"]
-                            }));
-                        }
-                    } else {
-                        // No tool calls, return the text response
-                        return Ok(text_content.unwrap_or_default());
-                    }
-                }
-                ModelProvider::OpenAI => {
-                    let response = self.send_openai_with_tools(&config, &messages, &tools, skill_prompt).await?;
-                    
-                    // Extract token usage from response (only on final turn)
-                    if !response["usage"]["prompt_tokens"].is_null() {
-                        let input_tokens = response["usage"]["prompt_tokens"].as_u64().unwrap_or(0) as u32;
-                        let output_tokens = response["usage"]["completion_tokens"].as_u64().unwrap_or(0) as u32;
-                        self.set_token_usage(Some(TokenUsage {
-                            input_tokens,
-                            output_tokens,
-                            total_tokens: input_tokens + output_tokens,
-                        }));
-                    }
-                    
-                    // Check for tool_calls in response
-                    let has_tool_calls = response["choices"]
-                        .as_array()
-                        .and_then(|arr| arr.first())
-                        .and_then(|c| c.get("message"))
-                        .and_then(|m| m.get("tool_calls"))
-                        .is_some();
-
-                    if has_tool_calls {
-                        let choices = response["choices"].as_array().unwrap();
-                        let message_obj = &choices[0]["message"];
-                        
-                        // Add assistant message
-                        messages.push(message_obj.clone());
-
-                        let tool_calls = message_obj["tool_calls"].as_array().unwrap();
-                        
-                        // Emit action plan preview (shows all planned tools before execution)
-                        let preview_tools: Vec<_> = tool_calls.iter().filter_map(|tc| {
-                            let name = tc["function"]["name"].as_str()?;
-                            let args: serde_json::Value = serde_json::from_str(
-                                tc["function"]["arguments"].as_str().unwrap_or("{}")
-                            ).unwrap_or(serde_json::json!({}));
-                            Some(crate::gateway::events::ToolCallPreview {
-                                id: tc["id"].as_str()?.to_string(),
-                                name: name.to_string(),
-                                input: args,
-                            })
-                        }).collect();
-                        
-                        // If tools are planned, wait for user confirmation before executing
-                        let confirmed = if !preview_tools.is_empty() {
-                            let plan_id = Uuid::new_v4().to_string();
-                            let confirm_rx = self.set_pending_action_plan(plan_id.clone(), preview_tools.clone());
-                            
-                            // Emit confirmation request event
-                            let session_id = self.get_session_key().unwrap_or_else(|| "unknown".to_string());
-                            if let Some(emitter) = &self.event_emitter {
-                                emitter.emit(crate::gateway::events::Event::ActionPlanConfirm {
-                                    session_id,
-                                    plan_id,
-                                    tools: preview_tools,
-                                });
-                            }
-                            
-                            // Wait for confirmation (60 second timeout)
-                            match timeout(Duration::from_secs(60), confirm_rx).await {
-                                Ok(Ok(true)) => true,
-                                Ok(Ok(false)) => false,
-                                _ => false,
-                            }
-                        } else {
-                            true
-                        };
-                        
-                        // Clear pending action plan after confirmation received
-                        self.clear_pending_action_plan();
-                        
-                        // Execute tools only if confirmed
-                        if !confirmed {
-                            return Err(Error::ActionDenied);
-                        }
-                        
-                        // Execute tools and add results
-                        for tool_call in tool_calls {
-                            let tool_name = tool_call["function"]["name"].as_str().unwrap_or("");
-                            let args: serde_json::Value = serde_json::from_str(
-                                tool_call["function"]["arguments"].as_str().unwrap_or("{}")
-                            ).unwrap_or(serde_json::json!({}));
-                            
-                            // Emit tool use event
-                            self.emit_tool_use(tool_name, args.clone());
-                            
-                            // Execute tool (with retry for transient errors)
-                            let tool_start = Instant::now();
-                            let (result, retries) = self.tool_executor.execute_with_retry(tool_name, args.clone()).await;
-                            let tool_duration_ms = tool_start.elapsed().as_millis() as u64;
-                            
-                            // Log if retries occurred
-                            if retries > 0 {
-                                debug!(
-                                    tool = %tool_name,
-                                    retries = retries,
-                                    "Tool execution succeeded after {} retries", retries
-                                );
-                            }
-                            
-                            // Format tool result - use structured error report on failure
-                            let content = format_tool_result_content(tool_name, &result);
-                            
-                            // Record tool execution for turn history
-                            self.record_tool_execution(
-                                tool_name.to_string(),
-                                args,
-                                content.clone(),
-                                result.success,
-                                tool_duration_ms,
-                            );
-                            
-                            // Emit tool result event
-                            let tool_call_id = tool_call["id"].as_str().unwrap_or("");
-                            self.emit_tool_result(tool_call_id, &content, result.success);
-                            
-                            // Record tool timing
-                            debug!(
-                                tool = %tool_name,
-                                duration_ms = tool_duration_ms,
-                                success = result.success,
-                                "Tool execution completed"
-                            );
-                            
-                            // Check execution safety after tool execution
-                            let session_id = self.get_session_key().unwrap_or_default();
-                            if !session_id.is_empty() && !self.check_execution_safety(&session_id) {
-                                // Safety limit reached, halt execution
-                                return Err(crate::common::Error::Agent("Execution halted due to safety limit".to_string()));
-                            }
-                            
-                            messages.push(serde_json::json!({
-                                "role": "tool",
-                                "content": content,
-                                "tool_call_id": tool_call["id"]
-                            }));
-                        }
-                    } else {
-                        // No tool calls, return the text response
-                        let text = response["choices"]
-                            .as_array()
-                            .and_then(|arr| arr.first())
-                            .and_then(|c| c.get("message"))
-                            .and_then(|m| m.get("content"))
-                            .and_then(|c| c.as_str())
-                            .map(String::from)
-                            .unwrap_or_default();
-                        return Ok(text);
-                    }
-                }
-                ModelProvider::Ollama => {
-                    // Ollama doesn't support tools or token usage tracking
-                    self.set_token_usage(None);
-                    return self.send_ollama(&config, message).await;
-                }
-            }
-        }
-
-        Ok("Max tool call iterations reached".to_string())
-    }
-
-    /// Send message to Anthropic API with tools
-    async fn send_anthropic_with_tools(
-        &self,
-        config: &AgentConfig,
-        messages: &[serde_json::Value],
-        tools: &[Tool],
-        skill_prompt: Option<&str>,
-    ) -> Result<serde_json::Value> {
-        if config.api_key.is_none() {
-            return Err(Error::Agent("API key not configured".into()));
-        }
-
-        let api_key = config.api_key.clone().unwrap();
-        let model = config.model.clone();
-        let api_base = config.api_base.clone();
-
-        // Build base system prompt
         let base_system = "You are TinyClaw, an AI assistant powered by GLM-5 (Zhipu AI). You have access to tools to help you answer questions. You should introduce yourself as TinyClaw powered by GLM-5 when asked.";
         let system = if let Some(skills) = skill_prompt {
             format!("{}\n\n{}", base_system, skills)
@@ -1198,160 +942,132 @@ pub async fn send_message_with_history(
             base_system.to_string()
         };
 
-        // Convert tools to Anthropic format
-        let anthropic_tools: Vec<serde_json::Value> = tools
-            .iter()
-            .map(|t| {
-                serde_json::json!({
-                    "name": t.name,
-                    "description": t.description,
-                    "input_schema": t.input_schema
-                })
-            })
-            .collect();
-
-        // Build request with tools
-        let request = serde_json::json!({
-            "model": model,
-            "max_tokens": 1024,
-            "messages": messages,
-            "system": system,
-            "tools": anthropic_tools
-        });
-
-        // Use circuit breaker + retry wrapper for the HTTP request
-        let http_client = self.http_client.clone();
-        let result = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base = api_base.clone();
-            let api_key = api_key.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/v1/messages", api_base))
-                    .header("x-api-key", api_key)
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
-
-        if !result.status().is_success() {
-            let status = result.status();
-            let body = result.text().await.unwrap_or_default();
-            error!("API error: {} - {}", status, body);
-            return Err(Error::Agent(format!("API error: {} - {}", status, body)));
+        // Ollama (no native tools in this minimal port) keeps the legacy path.
+        if !llm.supports_tools() {
+            return self.send_ollama(&config, message).await;
         }
 
-        // Parse response as JSON value
-        let response: serde_json::Value = result.json().await?;
+        let max_turns = 10;
+        let tools = self.tool_executor.list_tools();
+        let llm_ref: &dyn LlmProvider = llm.as_ref();
 
-        debug!("Anthropic tool response received");
+        for turn in 0..max_turns {
+            debug!("Tool loop turn {}", turn + 1);
 
-        Ok(response)
-    }
-
-    /// Send message to OpenAI API with tools
-    async fn send_openai_with_tools(
-        &self,
-        config: &AgentConfig,
-        messages: &[serde_json::Value],
-        tools: &[Tool],
-        skill_prompt: Option<&str>,
-    ) -> Result<serde_json::Value> {
-        if config.api_key.is_none() {
-            return Err(Error::Agent("API key not configured".into()));
-        }
-
-        let api_key = config.api_key.clone().unwrap();
-        let model = config.model.clone();
-        let api_base = config.api_base.clone();
-
-        // Build system message with skill context
-        let base_system = "You are TinyClaw, an AI assistant powered by GLM-5 (Zhipu AI). You have access to tools to help you answer questions. You should introduce yourself as TinyClaw powered by GLM-5 when asked.";
-        let system_content = if let Some(skills) = skill_prompt {
-            format!("{}\n\n{}", base_system, skills)
-        } else {
-            base_system.to_string()
-        };
-
-        // Build messages with system prompt prepended
-        let mut all_messages = vec![serde_json::json!({
-            "role": "system",
-            "content": system_content
-        })];
-        all_messages.extend(messages.iter().cloned());
-
-        // Convert tools to OpenAI format
-        let openai_tools: Vec<serde_json::Value> = tools
-            .iter()
-            .map(|t| {
-                serde_json::json!({
-                    "type": "function",
-                    "function": {
-                        "name": t.name,
-                        "description": t.description,
-                        "parameters": t.input_schema
+            // One trait-driven request replaces the three hardcoded provider arms.
+            let reply: ChatReply = {
+                let request = llm_ref.build_chat_request(&messages, &tools, &system);
+                let path = llm_ref.chat_path();
+                self.execute_protected(move || {
+                    let llm = llm_ref;
+                    let request = request.clone();
+                    let path = path.clone();
+                    async move {
+                        // post_json is a trait default method; call it through the
+                        // trait object so the provider owns auth + URL failback.
+                        let body = llm.post_json(&path, &request).await?;
+                        llm.parse_chat_response(body)
                     }
                 })
-            })
-            .collect();
+                .await?
+            };
 
-        // Build request with tools
-        let request = serde_json::json!({
-            "model": model,
-            "messages": all_messages,
-            "max_tokens": 1024,
-            "tools": openai_tools
-        });
-
-        // Determine API version path based on model
-        // GLM models use v4, others use v1
-        let api_version = if model.starts_with("glm") {
-            "v4"
-        } else {
-            "v1"
-        };
-
-        let api_base_clone = api_base.clone();
-        let api_version_clone = api_version.to_string();
-        let api_key_clone = api_key.clone();
-
-        // Use circuit breaker + retry wrapper for the HTTP request
-        let http_client = self.http_client.clone();
-        let result = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base_clone = api_base_clone.clone();
-            let api_version_clone = api_version_clone.clone();
-            let api_key_clone = api_key_clone.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/{}/chat/completions", api_base_clone, api_version_clone))
-                    .header("Authorization", format!("Bearer {}", api_key_clone))
-                    .header("Content-Type", "application/json")
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
+            if let (Some(input), Some(output)) = (reply.input_tokens, reply.output_tokens) {
+                self.set_token_usage(Some(TokenUsage {
+                    input_tokens: input,
+                    output_tokens: output,
+                    total_tokens: input + output,
+                }));
             }
-        }).await?;
 
-        if !result.status().is_success() {
-            let status = result.status();
-            let body = result.text().await.unwrap_or_default();
-            error!("API error: {} - {}", status, body);
-            return Err(Error::Agent(format!("API error: {} - {}", status, body)));
+            if reply.tool_calls.is_empty() {
+                return Ok(reply.text);
+            }
+
+            // Append the assistant turn in the provider's own wire format.
+            if !reply.assistant_message.is_null() {
+                messages.push(reply.assistant_message.clone());
+            }
+
+            // Emit action plan preview, then wait for confirmation.
+            let preview_tools: Vec<_> = reply
+                .tool_calls
+                .iter()
+                .map(|tc| crate::gateway::events::ToolCallPreview {
+                    id: tc.id.clone(),
+                    name: tc.name.clone(),
+                    input: tc.input.clone(),
+                })
+                .collect();
+            let confirmed = if !preview_tools.is_empty() {
+                let plan_id = Uuid::new_v4().to_string();
+                let confirm_rx =
+                    self.set_pending_action_plan(plan_id.clone(), preview_tools.clone());
+                let session_id = self
+                    .get_session_key()
+                    .unwrap_or_else(|| "unknown".to_string());
+                if let Some(emitter) = &self.event_emitter {
+                    emitter.emit(crate::gateway::events::Event::ActionPlanConfirm {
+                        session_id,
+                        plan_id,
+                        tools: preview_tools,
+                    });
+                }
+                match timeout(Duration::from_secs(60), confirm_rx).await {
+                    Ok(Ok(true)) => true,
+                    Ok(Ok(false)) => false,
+                    _ => false,
+                }
+            } else {
+                true
+            };
+            self.clear_pending_action_plan();
+            if !confirmed {
+                return Err(Error::ActionDenied);
+            }
+
+            // Execute tools and collect their outputs.
+            let mut outputs = Vec::with_capacity(reply.tool_calls.len());
+            for call in &reply.tool_calls {
+                self.emit_tool_use(&call.name, call.input.clone());
+
+                let tool_start = Instant::now();
+                let (result, retries) = self
+                    .tool_executor
+                    .execute_with_retry(&call.name, call.input.clone())
+                    .await;
+                let tool_duration_ms = tool_start.elapsed().as_millis() as u64;
+                if retries > 0 {
+                    debug!(tool = %call.name, retries = retries,
+                    "Tool execution succeeded after {} retries", retries);
+                }
+
+                let content = format_tool_result_content(&call.name, &result);
+                self.record_tool_execution(
+                    call.name.clone(),
+                    call.input.clone(),
+                    content.clone(),
+                    result.success,
+                    tool_duration_ms,
+                );
+                self.emit_tool_result(&call.id, &content, result.success);
+                debug!(tool = %call.name, duration_ms = tool_duration_ms,
+                success = result.success, "Tool execution completed");
+
+                let session_id = self.get_session_key().unwrap_or_default();
+                if !session_id.is_empty() && !self.check_execution_safety(&session_id) {
+                    return Err(crate::common::Error::Agent(
+                        "Execution halted due to safety limit".to_string(),
+                    ));
+                }
+                outputs.push(content);
+            }
+
+            // Feed tool results back in the provider's wire format.
+            messages.extend(llm_ref.tool_result_messages(&reply.tool_calls, &outputs));
         }
 
-        let response: serde_json::Value = result.json().await?;
-
-        debug!("OpenAI tool response received");
-
-        Ok(response)
+        Ok("Max tool call iterations reached".to_string())
     }
 
     /// Send message to Anthropic API
@@ -1383,23 +1099,25 @@ pub async fn send_message_with_history(
         let http_client = self.http_client.clone();
         let api_base_clone = api_base.clone();
         let api_key_clone = api_key.clone();
-        let response = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base_clone = api_base_clone.clone();
-            let api_key_clone = api_key_clone.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/v1/messages", api_base_clone))
-                    .header("x-api-key", api_key_clone)
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
+        let response = self
+            .execute_protected(|| {
+                let http_client = http_client.clone();
+                let api_base_clone = api_base_clone.clone();
+                let api_key_clone = api_key_clone.clone();
+                let request = request.clone();
+                async move {
+                    http_client
+                        .post(format!("{}/v1/messages", api_base_clone))
+                        .header("x-api-key", api_key_clone)
+                        .header("anthropic-version", "2023-06-01")
+                        .header("content-type", "application/json")
+                        .json(&request)
+                        .send()
+                        .await
+                        .map_err(|e| Error::Network(e.to_string()))
+                }
+            })
+            .await?;
 
         if !response.status().is_success() {
             let status = response.status();
@@ -1447,11 +1165,7 @@ pub async fn send_message_with_history(
         };
 
         // Determine API version path based on model
-        let api_version = if model.starts_with("glm") {
-            "v4"
-        } else {
-            "v1"
-        };
+        let api_version = if model.starts_with("glm") { "v4" } else { "v1" };
 
         let api_base_clone = api_base.clone();
         let api_version_clone = api_version.to_string();
@@ -1459,23 +1173,28 @@ pub async fn send_message_with_history(
 
         // Use circuit breaker + retry wrapper for the HTTP request
         let http_client = self.http_client.clone();
-        let result = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base_clone = api_base_clone.clone();
-            let api_version_clone = api_version_clone.clone();
-            let api_key_clone = api_key_clone.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/{}/chat/completions", api_base_clone, api_version_clone))
-                    .header("Authorization", format!("Bearer {}", api_key_clone))
-                    .header("Content-Type", "application/json")
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
+        let result = self
+            .execute_protected(|| {
+                let http_client = http_client.clone();
+                let api_base_clone = api_base_clone.clone();
+                let api_version_clone = api_version_clone.clone();
+                let api_key_clone = api_key_clone.clone();
+                let request = request.clone();
+                async move {
+                    http_client
+                        .post(format!(
+                            "{}/{}/chat/completions",
+                            api_base_clone, api_version_clone
+                        ))
+                        .header("Authorization", format!("Bearer {}", api_key_clone))
+                        .header("Content-Type", "application/json")
+                        .json(&request)
+                        .send()
+                        .await
+                        .map_err(|e| Error::Network(e.to_string()))
+                }
+            })
+            .await?;
 
         if !result.status().is_success() {
             let status = result.status();
@@ -1521,20 +1240,22 @@ pub async fn send_message_with_history(
 
         // Use circuit breaker + retry wrapper for the HTTP request
         let http_client = self.http_client.clone();
-        let result = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let base_url_clone = base_url_clone.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/api/generate", base_url_clone))
-                    .header("Content-Type", "application/json")
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
+        let result = self
+            .execute_protected(|| {
+                let http_client = http_client.clone();
+                let base_url_clone = base_url_clone.clone();
+                let request = request.clone();
+                async move {
+                    http_client
+                        .post(format!("{}/api/generate", base_url_clone))
+                        .header("Content-Type", "application/json")
+                        .json(&request)
+                        .send()
+                        .await
+                        .map_err(|e| Error::Network(e.to_string()))
+                }
+            })
+            .await?;
 
         if !result.status().is_success() {
             let status = result.status();
@@ -1552,7 +1273,13 @@ pub async fn send_message_with_history(
 
     /// Send message to Ollama API with streaming support.
     /// Calls the callback for each text chunk as it arrives via SSE.
-    async fn send_ollama_streaming<F>(&self, config: &AgentConfig, message: &str, mut on_chunk: F, mut cancel_rx: broadcast::Receiver<()>) -> Result<String>
+    async fn send_ollama_streaming<F>(
+        &self,
+        config: &AgentConfig,
+        message: &str,
+        mut on_chunk: F,
+        mut cancel_rx: broadcast::Receiver<()>,
+    ) -> Result<String>
     where
         F: FnMut(String) + Send,
     {
@@ -1576,20 +1303,22 @@ pub async fn send_message_with_history(
 
         // Use circuit breaker + retry for the initial HTTP request
         let client = reqwest::Client::new();
-        let resp = self.execute_protected(|| {
-            let client = client.clone();
-            let base_url = base_url.clone();
-            let request = request.clone();
-            async move {
-                client
-                    .post(format!("{}/api/generate", base_url))
-                    .header("Content-Type", "application/json")
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
+        let resp = self
+            .execute_protected(|| {
+                let client = client.clone();
+                let base_url = base_url.clone();
+                let request = request.clone();
+                async move {
+                    client
+                        .post(format!("{}/api/generate", base_url))
+                        .header("Content-Type", "application/json")
+                        .json(&request)
+                        .send()
+                        .await
+                        .map_err(|e| Error::Network(e.to_string()))
+                }
+            })
+            .await?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -1612,11 +1341,11 @@ pub async fn send_message_with_history(
             let _ = cancel_rx.recv().await;
             cancelled_flag.store(true, std::sync::atomic::Ordering::SeqCst);
         });
-        
+
         while !cancelled.load(std::sync::atomic::Ordering::SeqCst) {
             // Use timeout to periodically check for cancellation
             let result = timeout(check_interval, stream.next()).await;
-            
+
             match result {
                 Ok(Some(chunk_result)) => {
                     let chunk = match chunk_result {
@@ -1627,15 +1356,17 @@ pub async fn send_message_with_history(
                         }
                     };
                     buffer.extend_from_slice(&chunk);
-                    
+
                     // Process complete lines (each SSE line starts with "data: ")
                     while let Some(newline_pos) = buffer.iter().position(|&b| b == b'\n') {
                         let line = buffer.drain(..=newline_pos).collect::<Vec<u8>>();
                         let line_str = String::from_utf8_lossy(&line);
                         let line_str = line_str.trim();
-                        
+
                         if let Some(json_str) = line_str.strip_prefix("data: ") {
-                            if let Ok(stream_resp) = serde_json::from_str::<OllamaStreamResponse>(json_str) {
+                            if let Ok(stream_resp) =
+                                serde_json::from_str::<OllamaStreamResponse>(json_str)
+                            {
                                 if !stream_resp.response.is_empty() {
                                     full_response.push_str(&stream_resp.response);
                                     on_chunk(stream_resp.response);
@@ -1659,7 +1390,10 @@ pub async fn send_message_with_history(
         }
 
         if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
-            debug!("Ollama streaming cancelled: {} chars accumulated", full_response.len());
+            debug!(
+                "Ollama streaming cancelled: {} chars accumulated",
+                full_response.len()
+            );
             return Err(Error::Cancelled);
         }
 
@@ -1669,7 +1403,7 @@ pub async fn send_message_with_history(
 
     /// Send a message with streaming partial text support.
     /// Calls the callback for each text chunk as it arrives (for streaming providers like Ollama).
-    /// 
+    ///
     /// # Arguments
     /// * `session_key` - Session identifier
     /// * `message` - User message to send
@@ -1701,33 +1435,42 @@ pub async fn send_message_with_history(
 
         let config = self.config.read().clone();
 
-        // Determine provider
-        let provider = config.provider.clone().unwrap_or_else(|| {
-            if config.model.starts_with("claude-") || config.model.starts_with("anthropic/") {
-                ModelProvider::Anthropic
-            } else if config.model.starts_with("gpt-") || config.model.starts_with("openai/") {
-                ModelProvider::OpenAI
-            } else {
-                ModelProvider::Ollama
-            }
-        });
+        // Resolve family with the same precedence as the non-streaming path.
+        // Only Ollama has native streaming here; every other family falls
+        // back to the (trait-driven) non-streaming method.
+        let family_hint = config
+            .provider_family
+            .as_deref()
+            .map(|s| s.to_string())
+            .or_else(|| {
+                config.provider.as_ref().map(|p| match p {
+                    ModelProvider::Anthropic => "anthropic".to_string(),
+                    ModelProvider::OpenAI => "openai".to_string(),
+                    ModelProvider::Ollama => "ollama".to_string(),
+                })
+            });
+        let family = family_hint
+            .as_deref()
+            .unwrap_or_else(|| provider_mod::family_from_model(&config.model));
+        let spec = provider_mod::resolve_spec(family);
+        let is_ollama = spec.map(|s| s.family == "ollama").unwrap_or(false);
 
-        // For non-streaming providers (Anthropic, OpenAI), fall back to regular method
-        // Ollama supports native streaming
-        let result = if provider == ModelProvider::Ollama {
+        let result = if is_ollama {
             // Build prompt from history + current message
             let mut prompt = String::new();
             for (role, content) in history {
                 prompt.push_str(&format!("{}: {}\n", role, content));
             }
             prompt.push_str(&format!("user: {}\nassistant:", message));
-            
-            self.send_ollama_streaming(&config, &prompt, on_partial, cancel_rx).await
+
+            self.send_ollama_streaming(&config, &prompt, on_partial, cancel_rx)
+                .await
         } else {
             // Fall back to non-streaming for other providers
             // Release the cancellation channel since we won't use it for non-streaming
             self.cleanup_turn_cancellation(session_key);
-            self.send_message_with_history(session_key, message, history, skill_prompt).await
+            self.send_message_with_history(session_key, message, history, skill_prompt)
+                .await
         };
 
         // Clear session key after turn completes
@@ -1745,8 +1488,14 @@ pub async fn send_message_with_history(
     /// * `session_key` - Session identifier (unused, kept for API compatibility)
     /// * `message` - User message to send
     /// * `skill_prompt` - Optional skill instructions to inject into system prompt
-    pub async fn send_message(&self, session_key: &str, message: &str, skill_prompt: Option<&str>) -> Result<String> {
-        self.send_message_with_history(session_key, message, &[], skill_prompt).await
+    pub async fn send_message(
+        &self,
+        session_key: &str,
+        message: &str,
+        skill_prompt: Option<&str>,
+    ) -> Result<String> {
+        self.send_message_with_history(session_key, message, &[], skill_prompt)
+            .await
     }
 
     /// Summarize content using the AI without tool calling.
@@ -1756,172 +1505,34 @@ pub async fn send_message_with_history(
     /// turn tracking - it's just for generating summaries.
     pub async fn summarize_content(&self, content: &str) -> Result<String> {
         let config = self.config.read().clone();
-
-        // Determine provider
-        let provider = config.provider.clone().unwrap_or_else(|| {
-            if config.model.starts_with("claude-") || config.model.starts_with("anthropic/") {
-                ModelProvider::Anthropic
-            } else if config.model.starts_with("gpt-") || config.model.starts_with("openai/") {
-                ModelProvider::OpenAI
-            } else {
-                ModelProvider::Ollama
-            }
-        });
-
-        // Build a simple request without tools
-        let system_prompt = "You are a helpful assistant that creates concise, accurate summaries. Focus on preserving key information, decisions, and context that would be important for continuing a conversation.";
-
-        match provider {
-            ModelProvider::Anthropic => {
-                self.summarize_anthropic(&config, content, system_prompt).await
-            }
-            ModelProvider::OpenAI => {
-                self.summarize_openai(&config, content, system_prompt).await
-            }
-            ModelProvider::Ollama => {
-                self.summarize_ollama(&config, content, system_prompt).await
-            }
-        }
-    }
-
-    /// Summarize using Anthropic API
-    async fn summarize_anthropic(&self, config: &AgentConfig, content: &str, system_prompt: &str) -> Result<String> {
-        if config.api_key.is_none() {
-            return Err(Error::Agent("API key not configured".into()));
-        }
-        let api_key = config.api_key.clone().unwrap();
-        
-        let request = serde_json::json!({
-            "model": config.model.trim_start_matches("anthropic/"),
-            "max_tokens": 2000,
-            "system": system_prompt,
-            "messages": [{
-                "role": "user",
-                "content": content
-            }]
-        });
-
-        // Use circuit breaker + retry wrapper for the HTTP request
-        let http_client = self.http_client.clone();
-        let api_base = config.api_base.clone();
-        let response = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base = api_base.clone();
-            let api_key = api_key.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/v1/messages", api_base))
-                    .header("x-api-key", api_key)
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&request)
-                    .timeout(std::time::Duration::from_secs(60))
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
-
-        let json: serde_json::Value = response.json().await.map_err(|e| Error::Network(e.to_string()))?;
-        
-        // Extract text from response
-        let text = json["content"]
-            .as_array()
-            .and_then(|arr| arr.first())
-            .and_then(|block| block["text"].as_str())
-            .unwrap_or("")
-            .to_string();
-
-        Ok(text)
-    }
-
-    /// Summarize using OpenAI API
-    async fn summarize_openai(&self, config: &AgentConfig, content: &str, system_prompt: &str) -> Result<String> {
-        if config.api_key.is_none() {
-            return Err(Error::Agent("API key not configured".into()));
-        }
-        let api_key = config.api_key.clone().unwrap();
-        
-        let request = serde_json::json!({
-            "model": config.model.trim_start_matches("openai/"),
-            "max_tokens": 2000,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": content}
-            ]
-        });
-
-        // Use circuit breaker + retry wrapper for the HTTP request
-        let http_client = self.http_client.clone();
-        let api_base = config.api_base.clone();
-        let response = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base = api_base.clone();
-            let api_key = api_key.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/v1/chat/completions", api_base))
-                    .header("Authorization", format!("Bearer {}", api_key))
-                    .header("content-type", "application/json")
-                    .json(&request)
-                    .timeout(std::time::Duration::from_secs(60))
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
-
-        let json: serde_json::Value = response.json().await.map_err(|e| Error::Network(e.to_string()))?;
-
-        let text = json["choices"]
-            .as_array()
-            .and_then(|arr| arr.first())
-            .and_then(|choice| choice["message"]["content"].as_str())
-            .unwrap_or("")
-            .to_string();
-
-        Ok(text)
-    }
-
-    /// Summarize using Ollama API
-    async fn summarize_ollama(&self, config: &AgentConfig, content: &str, system_prompt: &str) -> Result<String> {
-        let full_prompt = format!("{}\n\n{}", system_prompt, content);
-
-        let request = serde_json::json!({
-            "model": config.model.trim_start_matches("ollama/"),
-            "prompt": full_prompt,
-            "stream": false
-        });
-
-        // Use circuit breaker + retry wrapper for the HTTP request
-        let http_client = self.http_client.clone();
-        let api_base = config.api_base.clone();
-        let response = self.execute_protected(|| {
-            let http_client = http_client.clone();
-            let api_base = api_base.clone();
-            let request = request.clone();
-            async move {
-                http_client
-                    .post(format!("{}/api/generate", api_base))
-                    .header("content-type", "application/json")
-                    .json(&request)
-                    .timeout(std::time::Duration::from_secs(120))
-                    .send()
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))
-            }
-        }).await?;
-
-        let json: serde_json::Value = response.json().await.map_err(|e| Error::Network(e.to_string()))?;
-
-        let text = json["response"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-
-        Ok(text)
+        let family_hint = config
+            .provider_family
+            .as_deref()
+            .map(|s| s.to_string())
+            .or_else(|| {
+                config.provider.as_ref().map(|p| match p {
+                    ModelProvider::Anthropic => "anthropic".to_string(),
+                    ModelProvider::OpenAI => "openai".to_string(),
+                    ModelProvider::Ollama => "ollama".to_string(),
+                })
+            });
+        let llm = provider_mod::build_provider(
+            family_hint.as_deref(),
+            &config.model,
+            config.api_key.clone(),
+            Some(config.api_base.as_str()),
+        );
+        let system = "You are a helpful assistant that creates concise, accurate summaries. Focus on preserving key information, decisions, and context that would be important for continuing a conversation.";
+        let llm_ref: &dyn LlmProvider = llm.as_ref();
+        let system = system.to_string();
+        let content = content.to_string();
+        self.execute_protected(move || {
+            let llm = llm_ref;
+            let system = system.clone();
+            let content = content.clone();
+            async move { llm.simple_chat(&system, &content).await }
+        })
+        .await
     }
 }
 

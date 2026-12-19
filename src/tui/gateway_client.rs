@@ -5,8 +5,8 @@ use crate::tui::state::ToolExecutionSummaryDisplay;
 use crate::types::SessionHistory;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{broadcast, mpsc};
-use tokio_tungstenite::tungstenite::Message as TungsteniteMessage;
 use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message as TungsteniteMessage;
 use tracing::{debug, error, info};
 
 /// Gateway client for TUI
@@ -38,7 +38,10 @@ pub enum TuiGatewayEvent {
     /// Text response from assistant
     AssistantText(String),
     /// Tool call started
-    ToolStart { tool: String, _input: serde_json::Value },
+    ToolStart {
+        tool: String,
+        _input: serde_json::Value,
+    },
     /// Tool result received
     #[allow(dead_code)]
     ToolResult { tool: String, output: String },
@@ -57,31 +60,61 @@ pub enum TuiGatewayEvent {
     /// Sessions list received
     SessionsList(Vec<SessionInfo>),
     /// New session created
-    SessionCreated { session_id: String, label: Option<String> },
+    SessionCreated {
+        session_id: String,
+        label: Option<String>,
+    },
     /// Session history loaded
-    SessionHistoryLoaded { session_id: String, history: SessionHistory },
+    SessionHistoryLoaded {
+        session_id: String,
+        history: SessionHistory,
+    },
     /// Session deleted
     SessionDeleted { session_id: String },
     /// Session renamed (triggers list refresh)
-    SessionRenamed { session_id: String, label: Option<String> },
+    SessionRenamed {
+        session_id: String,
+        label: Option<String>,
+    },
     /// Turn cancelled (agent turn was cancelled)
     TurnCancelled { session_id: String },
     /// Circuit breaker state received
     CircuitBreakerState(String),
     /// Session notes loaded
-    SessionNotesLoaded { session_id: String, notes: Vec<SessionNoteInfo> },
+    SessionNotesLoaded {
+        session_id: String,
+        notes: Vec<SessionNoteInfo>,
+    },
     /// Session instructions loaded
-    SessionInstructionsLoaded { session_id: String, instructions: Option<String> },
+    SessionInstructionsLoaded {
+        session_id: String,
+        instructions: Option<String>,
+    },
     /// Action plan confirmation request - waiting for user to confirm
-    ActionPlanConfirm { session_id: String, plan_id: String, tools: Vec<ToolCallPreview> },
+    ActionPlanConfirm {
+        session_id: String,
+        plan_id: String,
+        tools: Vec<ToolCallPreview>,
+    },
     /// Action plan denied by user (plan_id kept for future use)
     #[allow(dead_code)]
     ActionDenied { session_id: String, plan_id: String },
     /// Token usage update from a completed turn
-    TurnUsage { session_id: String, input_tokens: u32, output_tokens: u32, total_tokens: u32 },
+    TurnUsage {
+        session_id: String,
+        input_tokens: u32,
+        output_tokens: u32,
+        total_tokens: u32,
+    },
     /// Context was summarized
     #[allow(dead_code)]
-    ContextSummarized { session_id: String, messages_summarized: usize, original_tokens: usize, summary_tokens: usize, compression_ratio: f32 },
+    ContextSummarized {
+        session_id: String,
+        messages_summarized: usize,
+        original_tokens: usize,
+        summary_tokens: usize,
+        compression_ratio: f32,
+    },
     /// Summarizer config loaded
     SummarizerConfigLoaded { config: String },
     /// Summarizer stats loaded
@@ -89,30 +122,62 @@ pub enum TuiGatewayEvent {
     /// Summarizer history loaded
     SummarizerHistoryLoaded { history: String },
     /// Session quality analysis received
-    SessionQuality { session_id: String, quality_score: f64, turn_count: u32, task_completion_rate: f64, tool_success_rate: f64, rating: u8, issue_count: usize, suggestions: Vec<String> },
+    SessionQuality {
+        session_id: String,
+        quality_score: f64,
+        turn_count: u32,
+        task_completion_rate: f64,
+        tool_success_rate: f64,
+        rating: u8,
+        issue_count: usize,
+        suggestions: Vec<String>,
+    },
     /// Self-evaluation received
-    SelfEvaluation { session_id: String, turn_id: String, overall_score: f64, dimension_scores: Vec<(String, f64)>, strengths: Vec<String>, weaknesses: Vec<String> },
+    SelfEvaluation {
+        session_id: String,
+        turn_id: String,
+        overall_score: f64,
+        dimension_scores: Vec<(String, f64)>,
+        strengths: Vec<String>,
+        weaknesses: Vec<String>,
+    },
     /// Turn summary received - concise summary of what was accomplished
-    TurnSummary { 
-        session_id: String, 
-        turn_id: String, 
-        tool_count: usize, 
-        success: bool, 
-        total_duration_ms: u64, 
-        accomplishment: String, 
+    TurnSummary {
+        session_id: String,
+        turn_id: String,
+        tool_count: usize,
+        success: bool,
+        total_duration_ms: u64,
+        accomplishment: String,
         affected_resources: Vec<String>,
         tool_summaries: Vec<ToolExecutionSummaryDisplay>,
     },
     /// Skill recommendations received
-    SkillRecommendations { session_id: String, recommendations: Vec<SkillRecommendationDisplay> },
+    SkillRecommendations {
+        session_id: String,
+        recommendations: Vec<SkillRecommendationDisplay>,
+    },
     /// Execution safety warning - approaching safety limit
-    ExecutionSafetyWarning { session_id: String, consecutive_turns: usize, max_turns: usize, warning_threshold: usize },
+    ExecutionSafetyWarning {
+        session_id: String,
+        consecutive_turns: usize,
+        max_turns: usize,
+        warning_threshold: usize,
+    },
     /// Execution safety halted - limit reached, waiting for user
-    ExecutionSafetyHalted { session_id: String, consecutive_turns: usize, action_taken: String },
+    ExecutionSafetyHalted {
+        session_id: String,
+        consecutive_turns: usize,
+        action_taken: String,
+    },
     /// Performance insights received
-    PerformanceInsightsLoaded { insights: PerformanceInsightsDisplay },
+    PerformanceInsightsLoaded {
+        insights: PerformanceInsightsDisplay,
+    },
     /// Context health data loaded
-    ContextHealthLoaded { health: crate::tui::state::ContextHealthDisplay },
+    ContextHealthLoaded {
+        health: crate::tui::state::ContextHealthDisplay,
+    },
     /// Context health update from SSE (real-time)
     #[allow(dead_code)]
     ContextHealthUpdate {
@@ -132,11 +197,24 @@ pub enum TuiGatewayEvent {
     /// Session accomplishments loaded (from :acc command)
     AccomplishmentsLoaded { text: String },
     /// Session profile loaded (from :profile command)
-    SessionProfileLoaded { profile: crate::tui::state::SessionProfileDisplay },
+    SessionProfileLoaded {
+        profile: crate::tui::state::SessionProfileDisplay,
+    },
     /// Urgent context advice from SSE (high priority advice)
-    UrgentAdvice { session_id: String, advice: Vec<UrgentAdviceItemDisplay> },
+    UrgentAdvice {
+        session_id: String,
+        advice: Vec<UrgentAdviceItemDisplay>,
+    },
     /// Proactive alert received from SSE
-    ProactiveAlert { id: String, category: String, severity: String, title: String, message: String, session_id: Option<String>, created_at: u64 },
+    ProactiveAlert {
+        id: String,
+        category: String,
+        severity: String,
+        title: String,
+        message: String,
+        session_id: Option<String>,
+        created_at: u64,
+    },
 }
 
 /// Urgent advice item for TUI display
@@ -362,7 +440,7 @@ impl TuiGatewayClient {
                     Ok(TungsteniteMessage::Text(text)) => {
                         let text_str = text.to_string();
                         debug!("TUI received: {}", text_str);
-                        
+
                         // Parse and emit events
                         if let Ok(response) = serde_json::from_str::<Response>(&text_str) {
                             Self::handle_response(&event_tx, response);
@@ -395,10 +473,10 @@ impl TuiGatewayClient {
             error!("Failed to send ping: {}", e);
             // Don't fail connection for ping error, just log it
         }
-        
+
         self.status = TuiGatewayStatus::Connected;
         let _ = self.event_tx.send(TuiGatewayEvent::Connected);
-        
+
         // Keep handles alive until dropped
         let _ = write_handle.await;
         let _ = read_handle.await;
@@ -420,14 +498,45 @@ impl TuiGatewayClient {
                                 .filter_map(|s| {
                                     let obj = s.as_object()?;
                                     let id = obj.get("id")?.as_str()?.to_string();
-                                    let label = obj.get("label").and_then(|v| v.as_str()).map(String::from);
-                                    let kind = obj.get("kind").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
-                                    let message_count = obj.get("messageCount").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(0);
-                                    let duration_secs = obj.get("durationSecs").and_then(|v| v.as_i64()).unwrap_or(0);
-                                    let last_active = obj.get("lastActive").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                    let is_active = obj.get("isActive").and_then(|v| v.as_bool()).unwrap_or(false);
-                                    let last_message_preview = obj.get("lastMessagePreview").and_then(|v| v.as_str()).map(String::from);
-                                    Some(SessionInfo { id, label, kind, message_count, duration_secs, last_active, is_active, last_message_preview })
+                                    let label =
+                                        obj.get("label").and_then(|v| v.as_str()).map(String::from);
+                                    let kind = obj
+                                        .get("kind")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("unknown")
+                                        .to_string();
+                                    let message_count = obj
+                                        .get("messageCount")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|v| v as usize)
+                                        .unwrap_or(0);
+                                    let duration_secs = obj
+                                        .get("durationSecs")
+                                        .and_then(|v| v.as_i64())
+                                        .unwrap_or(0);
+                                    let last_active = obj
+                                        .get("lastActive")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let is_active = obj
+                                        .get("isActive")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    let last_message_preview = obj
+                                        .get("lastMessagePreview")
+                                        .and_then(|v| v.as_str())
+                                        .map(String::from);
+                                    Some(SessionInfo {
+                                        id,
+                                        label,
+                                        kind,
+                                        message_count,
+                                        duration_secs,
+                                        last_active,
+                                        is_active,
+                                        last_message_preview,
+                                    })
                                 })
                                 .collect();
                             let _ = event_tx.send(TuiGatewayEvent::SessionsList(session_infos));
@@ -436,7 +545,10 @@ impl TuiGatewayClient {
                     }
                     // Check if this is an agent.spawn response
                     if let Some(session_id) = result_obj.get("session_id") {
-                        let label = result_obj.get("label").and_then(|v| v.as_str()).map(String::from);
+                        let label = result_obj
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .map(String::from);
                         let _ = event_tx.send(TuiGatewayEvent::SessionCreated {
                             session_id: session_id.to_string(),
                             label,
@@ -448,17 +560,18 @@ impl TuiGatewayClient {
                         let _ = event_tx.send(TuiGatewayEvent::AssistantText(text.to_string()));
                     }
                     if let Some(response_text) = result_obj.get("response") {
-                        let _ = event_tx.send(TuiGatewayEvent::TurnEnded(response_text.to_string()));
+                        let _ =
+                            event_tx.send(TuiGatewayEvent::TurnEnded(response_text.to_string()));
                     }
                     // Check if this is a sessions.history response
                     if let Some(session_id) = result_obj.get("sessionId") {
                         if let Some(messages) = result_obj.get("messages") {
-                            if let Ok(history) = serde_json::from_value::<SessionHistory>(
-                                serde_json::json!({
+                            if let Ok(history) =
+                                serde_json::from_value::<SessionHistory>(serde_json::json!({
                                     "session_id": session_id,
                                     "messages": messages
-                                })
-                            ) {
+                                }))
+                            {
                                 let _ = event_tx.send(TuiGatewayEvent::SessionHistoryLoaded {
                                     session_id: session_id.to_string(),
                                     history,
@@ -468,7 +581,10 @@ impl TuiGatewayClient {
                         }
                         // Check if this is a session.rename response
                         if result_obj.get("success").and_then(|v| v.as_bool()) == Some(true) {
-                            let label = result_obj.get("label").and_then(|v| v.as_str()).map(String::from);
+                            let label = result_obj
+                                .get("label")
+                                .and_then(|v| v.as_str())
+                                .map(String::from);
                             let _ = event_tx.send(TuiGatewayEvent::SessionRenamed {
                                 session_id: session_id.to_string(),
                                 label,
@@ -487,13 +603,15 @@ impl TuiGatewayClient {
                     // Check if this is an agent.circuit_breaker response
                     if let Some(state) = result_obj.get("state") {
                         if let Some(state_str) = state.as_str() {
-                            let _ = event_tx.send(TuiGatewayEvent::CircuitBreakerState(state_str.to_string()));
+                            let _ = event_tx
+                                .send(TuiGatewayEvent::CircuitBreakerState(state_str.to_string()));
                         }
                     }
                     // Check if this is a session.notes.list response
                     if let Some(notes) = result_obj.get("notes") {
                         if let Some(notes_arr) = notes.as_array() {
-                            let session_id = result_obj.get("session_id")
+                            let session_id = result_obj
+                                .get("session_id")
                                 .and_then(|v| v.as_str())
                                 .map(String::from)
                                 .unwrap_or_default();
@@ -502,16 +620,30 @@ impl TuiGatewayClient {
                                 .filter_map(|n| {
                                     let obj = n.as_object()?;
                                     let id = obj.get("id")?.as_str()?.to_string();
-                                    let content = obj.get("content_preview")
+                                    let content = obj
+                                        .get("content_preview")
                                         .and_then(|v| v.as_str())
                                         .map(String::from)
                                         .unwrap_or_default();
-                                    let pinned = obj.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false);
-                                    let tags = obj.get("tags")
+                                    let pinned = obj
+                                        .get("pinned")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    let tags = obj
+                                        .get("tags")
                                         .and_then(|v| v.as_array())
-                                        .map(|arr| arr.iter().filter_map(|t| t.as_str().map(String::from)).collect())
+                                        .map(|arr| {
+                                            arr.iter()
+                                                .filter_map(|t| t.as_str().map(String::from))
+                                                .collect()
+                                        })
                                         .unwrap_or_default();
-                                    Some(SessionNoteInfo { id, content, pinned, tags })
+                                    Some(SessionNoteInfo {
+                                        id,
+                                        content,
+                                        pinned,
+                                        tags,
+                                    })
                                 })
                                 .collect();
                             let _ = event_tx.send(TuiGatewayEvent::SessionNotesLoaded {
@@ -522,7 +654,8 @@ impl TuiGatewayClient {
                     }
                     // Check if this is a session.instructions.get response
                     if let Some(instr) = result_obj.get("instructions") {
-                        let session_id = result_obj.get("sessionId")
+                        let session_id = result_obj
+                            .get("sessionId")
                             .and_then(|v| v.as_str())
                             .map(String::from)
                             .unwrap_or_default();
@@ -563,29 +696,62 @@ impl TuiGatewayClient {
                 match resp.method.as_str() {
                     "turn.started" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            let message = params.get("message").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            let _ = event_tx.send(TuiGatewayEvent::TurnStarted { session_id, message });
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let message = params
+                                .get("message")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let _ = event_tx.send(TuiGatewayEvent::TurnStarted {
+                                session_id,
+                                message,
+                            });
                         }
                     }
                     "turn.thinking" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
                             let _ = event_tx.send(TuiGatewayEvent::TurnThinking { session_id });
                         }
                     }
                     "turn.cancelled" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
                             let _ = event_tx.send(TuiGatewayEvent::TurnCancelled { session_id });
                         }
                     }
                     "turn.usage" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let input_tokens = params.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                            let output_tokens = params.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                            let total_tokens = params.get("total_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let input_tokens = params
+                                .get("input_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as u32;
+                            let output_tokens = params
+                                .get("output_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as u32;
+                            let total_tokens = params
+                                .get("total_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as u32;
                             let _ = event_tx.send(TuiGatewayEvent::TurnUsage {
                                 session_id,
                                 input_tokens,
@@ -596,36 +762,79 @@ impl TuiGatewayClient {
                     }
                     "turn.summary" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let turn_id = params.get("turn_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let tool_count = params.get("tool_count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let success = params.get("success").and_then(|v| v.as_bool()).unwrap_or(true);
-                            let total_duration_ms = params.get("total_duration_ms").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let accomplishment = params.get("accomplishment").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let affected_resources = params.get("affected_resources")
-                                .and_then(|v| v.as_array())
-                                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-                                .unwrap_or_default();
-                            // Parse tool_summaries
-                            let tool_summaries = params.get("tool_summaries")
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let turn_id = params
+                                .get("turn_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let tool_count = params
+                                .get("tool_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as usize;
+                            let success = params
+                                .get("success")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true);
+                            let total_duration_ms = params
+                                .get("total_duration_ms")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let accomplishment = params
+                                .get("accomplishment")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let affected_resources = params
+                                .get("affected_resources")
                                 .and_then(|v| v.as_array())
                                 .map(|arr| {
-                                    arr.iter().filter_map(|item| {
-                                        let tool_name = item.get("tool_name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                                        let summary = item.get("summary").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                                        let success = item.get("success").and_then(|v| v.as_bool()).unwrap_or(true);
-                                        let duration_ms = item.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(0);
-                                        if tool_name.is_empty() {
-                                            None
-                                        } else {
-                                            Some(ToolExecutionSummaryDisplay {
-                                                tool_name,
-                                                summary,
-                                                success,
-                                                duration_ms,
-                                            })
-                                        }
-                                    }).collect()
+                                    arr.iter()
+                                        .filter_map(|v| v.as_str().map(String::from))
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            // Parse tool_summaries
+                            let tool_summaries = params
+                                .get("tool_summaries")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|item| {
+                                            let tool_name = item
+                                                .get("tool_name")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or_default()
+                                                .to_string();
+                                            let summary = item
+                                                .get("summary")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or_default()
+                                                .to_string();
+                                            let success = item
+                                                .get("success")
+                                                .and_then(|v| v.as_bool())
+                                                .unwrap_or(true);
+                                            let duration_ms = item
+                                                .get("duration_ms")
+                                                .and_then(|v| v.as_u64())
+                                                .unwrap_or(0);
+                                            if tool_name.is_empty() {
+                                                None
+                                            } else {
+                                                Some(ToolExecutionSummaryDisplay {
+                                                    tool_name,
+                                                    summary,
+                                                    success,
+                                                    duration_ms,
+                                                })
+                                            }
+                                        })
+                                        .collect()
                                 })
                                 .unwrap_or_default();
                             let _ = event_tx.send(TuiGatewayEvent::TurnSummary {
@@ -642,11 +851,31 @@ impl TuiGatewayClient {
                     }
                     "context.summarized" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let messages_summarized = params.get("messages_summarized").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let original_tokens = params.get("original_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let summary_tokens = params.get("summary_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let compression_ratio = params.get("compression_ratio").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let messages_summarized = params
+                                .get("messages_summarized")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let original_tokens = params
+                                .get("original_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let summary_tokens = params
+                                .get("summary_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let compression_ratio = params
+                                .get("compression_ratio")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0)
+                                as f32;
                             let _ = event_tx.send(TuiGatewayEvent::ContextSummarized {
                                 session_id,
                                 messages_summarized,
@@ -658,14 +887,46 @@ impl TuiGatewayClient {
                     }
                     "context.health" => {
                         if let Some(params) = resp.params {
-                            let health_level = params.get("health_level").and_then(|v| v.as_str()).unwrap_or("Healthy").to_string();
-                            let health_score = params.get("health_score").and_then(|v| v.as_u64()).unwrap_or(100) as u8;
-                            let utilization_pct = params.get("utilization_pct").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-                            let total_tokens = params.get("total_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let max_tokens = params.get("max_tokens").and_then(|v| v.as_u64()).unwrap_or(200000) as usize;
-                            let truncation_count = params.get("truncation_count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let summarization_count = params.get("summarization_count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let recommendations_count = params.get("recommendations_count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                            let health_level = params
+                                .get("health_level")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("Healthy")
+                                .to_string();
+                            let health_score = params
+                                .get("health_score")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(100)
+                                as u8;
+                            let utilization_pct = params
+                                .get("utilization_pct")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0)
+                                as f32;
+                            let total_tokens = params
+                                .get("total_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let max_tokens = params
+                                .get("max_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(200000)
+                                as usize;
+                            let truncation_count = params
+                                .get("truncation_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let summarization_count = params
+                                .get("summarization_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let recommendations_count = params
+                                .get("recommendations_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
                             let _ = event_tx.send(TuiGatewayEvent::ContextHealthUpdate {
                                 health_level,
                                 health_score,
@@ -680,185 +941,429 @@ impl TuiGatewayClient {
                     }
                     "context.urgent_advice" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let advice: Vec<UrgentAdviceItemDisplay> = params.get("advice")
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let advice: Vec<UrgentAdviceItemDisplay> = params
+                                .get("advice")
                                 .and_then(|v| v.as_array())
                                 .map(|arr| {
-                                    arr.iter().filter_map(|item| {
-                                        Some(UrgentAdviceItemDisplay {
-                                            id: item.get("id")?.as_str()?.to_string(),
-                                            category: item.get("category")?.as_str()?.to_string(),
-                                            severity: item.get("severity")?.as_u64().unwrap_or(1) as u8,
-                                            is_urgent: item.get("is_urgent").and_then(|v| v.as_bool()).unwrap_or(false),
-                                            title: item.get("title")?.as_str()?.to_string(),
-                                            explanation: item.get("explanation")?.as_str()?.to_string(),
-                                            suggestion: item.get("suggestion")?.as_str()?.to_string(),
-                                            trigger_pattern: item.get("trigger_pattern")?.as_str()?.to_string(),
+                                    arr.iter()
+                                        .filter_map(|item| {
+                                            Some(UrgentAdviceItemDisplay {
+                                                id: item.get("id")?.as_str()?.to_string(),
+                                                category: item
+                                                    .get("category")?
+                                                    .as_str()?
+                                                    .to_string(),
+                                                severity: item
+                                                    .get("severity")?
+                                                    .as_u64()
+                                                    .unwrap_or(1)
+                                                    as u8,
+                                                is_urgent: item
+                                                    .get("is_urgent")
+                                                    .and_then(|v| v.as_bool())
+                                                    .unwrap_or(false),
+                                                title: item.get("title")?.as_str()?.to_string(),
+                                                explanation: item
+                                                    .get("explanation")?
+                                                    .as_str()?
+                                                    .to_string(),
+                                                suggestion: item
+                                                    .get("suggestion")?
+                                                    .as_str()?
+                                                    .to_string(),
+                                                trigger_pattern: item
+                                                    .get("trigger_pattern")?
+                                                    .as_str()?
+                                                    .to_string(),
+                                            })
                                         })
-                                    }).collect()
+                                        .collect()
                                 })
                                 .unwrap_or_default();
-                            let _ = event_tx.send(TuiGatewayEvent::UrgentAdvice { session_id, advice });
+                            let _ =
+                                event_tx.send(TuiGatewayEvent::UrgentAdvice { session_id, advice });
                         }
                     }
                     "agent.alert" => {
                         if let Some(params) = resp.params {
-                            let id = params.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let category = params.get("category").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let severity = params.get("severity").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let title = params.get("title").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let message = params.get("message").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).map(|s| s.to_string());
-                            let created_at = params.get("created_at").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let _ = event_tx.send(TuiGatewayEvent::ProactiveAlert { id, category, severity, title, message, session_id, created_at });
+                            let id = params
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let category = params
+                                .get("category")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let severity = params
+                                .get("severity")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let title = params
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let message = params
+                                .get("message")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.to_string());
+                            let created_at = params
+                                .get("created_at")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let _ = event_tx.send(TuiGatewayEvent::ProactiveAlert {
+                                id,
+                                category,
+                                severity,
+                                title,
+                                message,
+                                session_id,
+                                created_at,
+                            });
                         }
                     }
                     "assistant.text" => {
                         if let Some(params) = resp.params {
                             if let Some(text) = params.get("text") {
-                                let _ = event_tx.send(TuiGatewayEvent::AssistantText(text.to_string()));
+                                let _ =
+                                    event_tx.send(TuiGatewayEvent::AssistantText(text.to_string()));
                             }
                         }
                     }
                     "assistant.partial" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let text = params.get("text").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let _ = event_tx.send(TuiGatewayEvent::StreamingText { session_id, text });
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let text = params
+                                .get("text")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let _ =
+                                event_tx.send(TuiGatewayEvent::StreamingText { session_id, text });
                         }
                     }
                     "assistant.tool_use" => {
                         if let Some(params) = resp.params {
-                            let tool = params.get("tool").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
+                            let tool = params
+                                .get("tool")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("unknown")
+                                .to_string();
                             let input = params.get("input").cloned().unwrap_or_default();
-                            let _ = event_tx.send(TuiGatewayEvent::ToolStart { tool, _input: input });
+                            let _ = event_tx.send(TuiGatewayEvent::ToolStart {
+                                tool,
+                                _input: input,
+                            });
                         }
                     }
                     "tool_result" => {
                         if let Some(params) = resp.params {
-                            let output = params.get("output").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            let tool = params.get("tool").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
+                            let output = params
+                                .get("output")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let tool = params
+                                .get("tool")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("unknown")
+                                .to_string();
                             let _ = event_tx.send(TuiGatewayEvent::ToolResult { tool, output });
                         }
                     }
                     "action.plan_confirm" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let plan_id = params.get("plan_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let tools: Vec<ToolCallPreview> = params.get("tools")
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let plan_id = params
+                                .get("plan_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let tools: Vec<ToolCallPreview> = params
+                                .get("tools")
                                 .and_then(|v| v.as_array())
                                 .map(|arr| {
-                                    arr.iter().filter_map(|t| {
-                                        Some(ToolCallPreview {
-                                            id: t.get("id")?.as_str()?.to_string(),
-                                            name: t.get("name")?.as_str()?.to_string(),
-                                            input: t.get("input")?.clone(),
+                                    arr.iter()
+                                        .filter_map(|t| {
+                                            Some(ToolCallPreview {
+                                                id: t.get("id")?.as_str()?.to_string(),
+                                                name: t.get("name")?.as_str()?.to_string(),
+                                                input: t.get("input")?.clone(),
+                                            })
                                         })
-                                    }).collect()
+                                        .collect()
                                 })
                                 .unwrap_or_default();
-                            let _ = event_tx.send(TuiGatewayEvent::ActionPlanConfirm { session_id, plan_id, tools });
+                            let _ = event_tx.send(TuiGatewayEvent::ActionPlanConfirm {
+                                session_id,
+                                plan_id,
+                                tools,
+                            });
                         }
                     }
                     "action.denied" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let plan_id = params.get("plan_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let _ = event_tx.send(TuiGatewayEvent::ActionDenied { session_id, plan_id });
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let plan_id = params
+                                .get("plan_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let _ = event_tx.send(TuiGatewayEvent::ActionDenied {
+                                session_id,
+                                plan_id,
+                            });
                         }
                     }
                     "session.quality" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let quality_score = params.get("quality_score").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                            let turn_count = params.get("turn_count").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                            let task_completion_rate = params.get("task_completion_rate").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                            let tool_success_rate = params.get("tool_success_rate").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                            let rating = params.get("rating").and_then(|v| v.as_u64()).unwrap_or(3) as u8;
-                            let issue_count = params.get("issue_count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let suggestions = params.get("suggestions")
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let quality_score = params
+                                .get("quality_score")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0);
+                            let turn_count = params
+                                .get("turn_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as u32;
+                            let task_completion_rate = params
+                                .get("task_completion_rate")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0);
+                            let tool_success_rate = params
+                                .get("tool_success_rate")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0);
+                            let rating =
+                                params.get("rating").and_then(|v| v.as_u64()).unwrap_or(3) as u8;
+                            let issue_count = params
+                                .get("issue_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let suggestions = params
+                                .get("suggestions")
                                 .and_then(|v| v.as_array())
-                                .map(|arr| arr.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|s| s.as_str().map(String::from))
+                                        .collect()
+                                })
                                 .unwrap_or_default();
                             let _ = event_tx.send(TuiGatewayEvent::SessionQuality {
-                                session_id, quality_score, turn_count, task_completion_rate, tool_success_rate, rating, issue_count, suggestions
+                                session_id,
+                                quality_score,
+                                turn_count,
+                                task_completion_rate,
+                                tool_success_rate,
+                                rating,
+                                issue_count,
+                                suggestions,
                             });
                         }
                     }
                     "agent.self_evaluation" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let turn_id = params.get("turn_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let overall_score = params.get("overall_score").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                            let dimension_scores = params.get("dimension_scores")
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let turn_id = params
+                                .get("turn_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let overall_score = params
+                                .get("overall_score")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0);
+                            let dimension_scores = params
+                                .get("dimension_scores")
                                 .and_then(|v| v.as_array())
                                 .map(|arr| {
-                                    arr.iter().filter_map(|ds| {
-                                        let dim = ds.get("dimension").and_then(|d| d.as_str())?;
-                                        let score = ds.get("score").and_then(|s| s.as_f64())?;
-                                        Some((dim.to_string(), score))
-                                    }).collect()
+                                    arr.iter()
+                                        .filter_map(|ds| {
+                                            let dim =
+                                                ds.get("dimension").and_then(|d| d.as_str())?;
+                                            let score = ds.get("score").and_then(|s| s.as_f64())?;
+                                            Some((dim.to_string(), score))
+                                        })
+                                        .collect()
                                 })
                                 .unwrap_or_default();
-                            let strengths = params.get("strengths")
+                            let strengths = params
+                                .get("strengths")
                                 .and_then(|v| v.as_array())
-                                .map(|arr| arr.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|s| s.as_str().map(String::from))
+                                        .collect()
+                                })
                                 .unwrap_or_default();
-                            let weaknesses = params.get("weaknesses")
+                            let weaknesses = params
+                                .get("weaknesses")
                                 .and_then(|v| v.as_array())
-                                .map(|arr| arr.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|s| s.as_str().map(String::from))
+                                        .collect()
+                                })
                                 .unwrap_or_default();
                             let _ = event_tx.send(TuiGatewayEvent::SelfEvaluation {
-                                session_id, turn_id, overall_score, dimension_scores, strengths, weaknesses
+                                session_id,
+                                turn_id,
+                                overall_score,
+                                dimension_scores,
+                                strengths,
+                                weaknesses,
                             });
                         }
                     }
                     "skill.recommended" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let recommendations: Vec<SkillRecommendationDisplay> = params.get("recommendations")
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let recommendations: Vec<SkillRecommendationDisplay> = params
+                                .get("recommendations")
                                 .and_then(|v| v.as_array())
                                 .map(|arr| {
-                                    arr.iter().filter_map(|r| {
-                                        Some(SkillRecommendationDisplay {
-                                            id: r.get("id")?.as_str()?.to_string(),
-                                            skill_name: r.get("skill_name")?.as_str()?.to_string(),
-                                            description: r.get("description")?.as_str()?.to_string(),
-                                            confidence: r.get("confidence")?.as_f64().unwrap_or(0.0) as f32,
-                                            reasons: r.get("reasons")
-                                                .and_then(|v| v.as_array())
-                                                .map(|arr| arr.iter().filter_map(|s| s.as_str().map(String::from)).collect())
-                                                .unwrap_or_default(),
-                                            triggered_keywords: r.get("triggered_keywords")
-                                                .and_then(|v| v.as_array())
-                                                .map(|arr| arr.iter().filter_map(|s| s.as_str().map(String::from)).collect())
-                                                .unwrap_or_default(),
-                                            already_enabled: r.get("already_enabled")?.as_bool().unwrap_or(false),
+                                    arr.iter()
+                                        .filter_map(|r| {
+                                            Some(SkillRecommendationDisplay {
+                                                id: r.get("id")?.as_str()?.to_string(),
+                                                skill_name: r
+                                                    .get("skill_name")?
+                                                    .as_str()?
+                                                    .to_string(),
+                                                description: r
+                                                    .get("description")?
+                                                    .as_str()?
+                                                    .to_string(),
+                                                confidence: r
+                                                    .get("confidence")?
+                                                    .as_f64()
+                                                    .unwrap_or(0.0)
+                                                    as f32,
+                                                reasons: r
+                                                    .get("reasons")
+                                                    .and_then(|v| v.as_array())
+                                                    .map(|arr| {
+                                                        arr.iter()
+                                                            .filter_map(|s| {
+                                                                s.as_str().map(String::from)
+                                                            })
+                                                            .collect()
+                                                    })
+                                                    .unwrap_or_default(),
+                                                triggered_keywords: r
+                                                    .get("triggered_keywords")
+                                                    .and_then(|v| v.as_array())
+                                                    .map(|arr| {
+                                                        arr.iter()
+                                                            .filter_map(|s| {
+                                                                s.as_str().map(String::from)
+                                                            })
+                                                            .collect()
+                                                    })
+                                                    .unwrap_or_default(),
+                                                already_enabled: r
+                                                    .get("already_enabled")?
+                                                    .as_bool()
+                                                    .unwrap_or(false),
+                                            })
                                         })
-                                    }).collect()
+                                        .collect()
                                 })
                                 .unwrap_or_default();
-                            let _ = event_tx.send(TuiGatewayEvent::SkillRecommendations { session_id, recommendations });
+                            let _ = event_tx.send(TuiGatewayEvent::SkillRecommendations {
+                                session_id,
+                                recommendations,
+                            });
                         }
                     }
                     "execution.warning" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let consecutive_turns = params.get("consecutive_turns").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let max_turns = params.get("max_turns").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let warning_threshold = params.get("warning_threshold").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let consecutive_turns = params
+                                .get("consecutive_turns")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let max_turns = params
+                                .get("max_turns")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0) as usize;
+                            let warning_threshold = params
+                                .get("warning_threshold")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
                             let _ = event_tx.send(TuiGatewayEvent::ExecutionSafetyWarning {
-                                session_id, consecutive_turns, max_turns, warning_threshold
+                                session_id,
+                                consecutive_turns,
+                                max_turns,
+                                warning_threshold,
                             });
                         }
                     }
                     "execution.halted" => {
                         if let Some(params) = resp.params {
-                            let session_id = params.get("session_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                            let consecutive_turns = params.get("consecutive_turns").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                            let action_taken = params.get("action_taken").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
+                            let session_id = params
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string();
+                            let consecutive_turns = params
+                                .get("consecutive_turns")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0)
+                                as usize;
+                            let action_taken = params
+                                .get("action_taken")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("unknown")
+                                .to_string();
                             let _ = event_tx.send(TuiGatewayEvent::ExecutionSafetyHalted {
-                                session_id, consecutive_turns, action_taken
+                                session_id,
+                                consecutive_turns,
+                                action_taken,
                             });
                         }
                     }
@@ -877,7 +1382,7 @@ impl TuiGatewayClient {
             method: methods::PING.to_string(),
             params: serde_json::json!({}),
         });
-        
+
         let json = serde_json::to_string(&request).map_err(|e| e.to_string())?;
         self.send_tx.send(json).await.map_err(|e| e.to_string())?;
         Ok(())
@@ -994,7 +1499,12 @@ impl TuiGatewayClient {
     }
 
     /// Confirm or deny a pending action plan
-    pub async fn confirm_action(&self, session_id: &str, plan_id: &str, confirmed: bool) -> Result<(), String> {
+    pub async fn confirm_action(
+        &self,
+        session_id: &str,
+        plan_id: &str,
+        confirmed: bool,
+    ) -> Result<(), String> {
         let request = Request::Standard(RequestStandard {
             id: Some(format!("tui-confirm-{}-{}", session_id, plan_id)),
             method: methods::SESSION_CONFIRM_ACTION.to_string(),
@@ -1026,7 +1536,11 @@ impl TuiGatewayClient {
     }
 
     /// Set session instructions
-    pub async fn set_session_instructions(&self, session_id: &str, instructions: Option<&str>) -> Result<(), String> {
+    pub async fn set_session_instructions(
+        &self,
+        session_id: &str,
+        instructions: Option<&str>,
+    ) -> Result<(), String> {
         let request = Request::Standard(RequestStandard {
             id: Some(format!("tui-instr-set-{}", session_id)),
             method: methods::SESSION_INSTRUCTIONS_SET.to_string(),
@@ -1058,7 +1572,12 @@ impl TuiGatewayClient {
 
     /// Add a session note (for future use)
     #[allow(dead_code)]
-    pub async fn add_session_note(&self, session_id: &str, content: &str, tags: Vec<String>) -> Result<(), String> {
+    pub async fn add_session_note(
+        &self,
+        session_id: &str,
+        content: &str,
+        tags: Vec<String>,
+    ) -> Result<(), String> {
         let request = Request::Standard(RequestStandard {
             id: Some(format!("tui-note-add-{}", session_id)),
             method: methods::SESSION_NOTES_ADD.to_string(),
@@ -1150,7 +1669,12 @@ impl TuiGatewayClient {
     }
 
     /// Update summarizer configuration
-    pub async fn set_summarizer_config(&self, min_messages: Option<u32>, token_threshold: Option<u32>, enabled: Option<bool>) -> Result<(), String> {
+    pub async fn set_summarizer_config(
+        &self,
+        min_messages: Option<u32>,
+        token_threshold: Option<u32>,
+        enabled: Option<bool>,
+    ) -> Result<(), String> {
         let request = Request::Standard(RequestStandard {
             id: Some("tui-sum-config-set".to_string()),
             method: methods::SUMMARIZER_CONFIG_SET.to_string(),
@@ -1177,7 +1701,11 @@ impl TuiGatewayClient {
 
     /// Enable a skill for a session via gateway JSON-RPC
     #[allow(dead_code)]
-    pub async fn enable_session_skill(&self, session_id: &str, skill_name: &str) -> Result<(), String> {
+    pub async fn enable_session_skill(
+        &self,
+        session_id: &str,
+        skill_name: &str,
+    ) -> Result<(), String> {
         let request = Request::Standard(RequestStandard {
             id: Some(format!("tui-skill-enable-{}-{}", session_id, skill_name)),
             method: methods::SESSION_SKILLS_PUT.to_string(),
@@ -1193,10 +1721,18 @@ impl TuiGatewayClient {
     }
 
     /// Get skill recommendations for a session (HTTP fallback for TUI)
-    pub async fn get_skill_recommendations_http(&self, base_url: &str, session_id: &str) -> Result<serde_json::Value, String> {
-        let url = format!("{}/api/sessions/{}/skill-recommendations", base_url, session_id);
+    pub async fn get_skill_recommendations_http(
+        &self,
+        base_url: &str,
+        session_id: &str,
+    ) -> Result<serde_json::Value, String> {
+        let url = format!(
+            "{}/api/sessions/{}/skill-recommendations",
+            base_url, session_id
+        );
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1209,7 +1745,8 @@ impl TuiGatewayClient {
     pub async fn get_safety_stats_http(&self, base_url: &str) -> Result<serde_json::Value, String> {
         let url = format!("{}/api/safety/stats", base_url);
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1220,10 +1757,15 @@ impl TuiGatewayClient {
 
     /// Get execution safety state for a specific session (HTTP)
     #[allow(dead_code)]
-    pub async fn get_safety_session_state_http(&self, base_url: &str, session_id: &str) -> Result<serde_json::Value, String> {
+    pub async fn get_safety_session_state_http(
+        &self,
+        base_url: &str,
+        session_id: &str,
+    ) -> Result<serde_json::Value, String> {
         let url = format!("{}/api/safety/session/{}", base_url, session_id);
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1233,10 +1775,14 @@ impl TuiGatewayClient {
     }
 
     /// Get performance insights (HTTP)
-    pub async fn get_performance_insights_http(&self, base_url: &str) -> Result<serde_json::Value, String> {
+    pub async fn get_performance_insights_http(
+        &self,
+        base_url: &str,
+    ) -> Result<serde_json::Value, String> {
         let url = format!("{}/api/performance/insights", base_url);
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1244,12 +1790,16 @@ impl TuiGatewayClient {
             .await
             .map_err(|e| e.to_string())
     }
-    
+
     /// Get context health via HTTP API
-    pub async fn get_context_health_http(&self, base_url: &str) -> Result<serde_json::Value, String> {
+    pub async fn get_context_health_http(
+        &self,
+        base_url: &str,
+    ) -> Result<serde_json::Value, String> {
         let url = format!("{}/api/context/health", base_url);
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1259,10 +1809,15 @@ impl TuiGatewayClient {
     }
 
     /// Get context advisor data via HTTP API
-    pub async fn get_context_advisor_http(&self, base_url: &str, session_id: &str) -> Result<serde_json::Value, String> {
+    pub async fn get_context_advisor_http(
+        &self,
+        base_url: &str,
+        session_id: &str,
+    ) -> Result<serde_json::Value, String> {
         let url = format!("{}/api/context/advisor/{}", base_url, session_id);
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1272,10 +1827,15 @@ impl TuiGatewayClient {
     }
 
     /// Get session profile via HTTP API
-    pub async fn get_session_profile_http(&self, base_url: &str, session_id: &str) -> Result<serde_json::Value, String> {
+    pub async fn get_session_profile_http(
+        &self,
+        base_url: &str,
+        session_id: &str,
+    ) -> Result<serde_json::Value, String> {
         let url = format!("{}/api/sessions/{}/profile", base_url, session_id);
         let client = reqwest::Client::new();
-        client.get(&url)
+        client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1285,10 +1845,14 @@ impl TuiGatewayClient {
     }
 
     /// Get scheduled tasks via HTTP API
-    pub async fn get_scheduled_tasks_http(&self, base_url: &str) -> Result<Vec<ScheduledTaskDisplay>, String> {
+    pub async fn get_scheduled_tasks_http(
+        &self,
+        base_url: &str,
+    ) -> Result<Vec<ScheduledTaskDisplay>, String> {
         let url = format!("{}/api/scheduled", base_url);
         let client = reqwest::Client::new();
-        let response = client.get(&url)
+        let response = client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1297,35 +1861,53 @@ impl TuiGatewayClient {
             .map_err(|e| e.to_string())?;
 
         // API returns {"schedules": [...]}
-        let schedules = response.get("schedules")
+        let schedules = response
+            .get("schedules")
             .and_then(|v| v.as_array())
             .ok_or_else(|| "Invalid response format".to_string())?;
 
-        let tasks: Vec<ScheduledTaskDisplay> = schedules.iter().filter_map(|item| {
-            let schedule_type = item.get("schedule_type")?.as_str()?.to_string();
-            Some(ScheduledTaskDisplay {
-                id: item.get("id")?.as_str()?.to_string(),
-                name: item.get("name")?.as_str()?.to_string(),
-                schedule_type,
-                schedule_display: item.get("schedule_display")?.as_str()?.to_string(),
-                task_description: item.get("task_description")?.as_str()?.to_string(),
-                session_id: item.get("session_id")?.as_str()?.to_string(),
-                enabled: item.get("enabled")?.as_bool()?,
-                paused: item.get("paused")?.as_bool()?,
-                next_run_at: item.get("next_run_at").and_then(|v| v.as_str()).map(String::from),
-                last_run_at: item.get("last_run_at").and_then(|v| v.as_str()).map(String::from),
-                run_count: item.get("run_count")?.as_u64()?,
+        let tasks: Vec<ScheduledTaskDisplay> = schedules
+            .iter()
+            .filter_map(|item| {
+                let schedule_type = item.get("schedule_type")?.as_str()?.to_string();
+                Some(ScheduledTaskDisplay {
+                    id: item.get("id")?.as_str()?.to_string(),
+                    name: item.get("name")?.as_str()?.to_string(),
+                    schedule_type,
+                    schedule_display: item.get("schedule_display")?.as_str()?.to_string(),
+                    task_description: item.get("task_description")?.as_str()?.to_string(),
+                    session_id: item.get("session_id")?.as_str()?.to_string(),
+                    enabled: item.get("enabled")?.as_bool()?,
+                    paused: item.get("paused")?.as_bool()?,
+                    next_run_at: item
+                        .get("next_run_at")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    last_run_at: item
+                        .get("last_run_at")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    run_count: item.get("run_count")?.as_u64()?,
+                })
             })
-        }).collect();
+            .collect();
 
         Ok(tasks)
     }
 
     /// Get session accomplishments summary via HTTP
-    pub async fn get_session_accomplishments_http(&self, base_url: &str, session_id: &str) -> Result<String, String> {
-        let url = format!("{}/api/sessions/{}/accomplishments/summary", base_url, session_id);
+    pub async fn get_session_accomplishments_http(
+        &self,
+        base_url: &str,
+        session_id: &str,
+    ) -> Result<String, String> {
+        let url = format!(
+            "{}/api/sessions/{}/accomplishments/summary",
+            base_url, session_id
+        );
         let client = reqwest::Client::new();
-        let response = client.get(&url)
+        let response = client
+            .get(&url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -1334,7 +1916,8 @@ impl TuiGatewayClient {
             .map_err(|e| e.to_string())?;
 
         // Extract textSummary from the response
-        let text_summary = response.get("textSummary")
+        let text_summary = response
+            .get("textSummary")
             .and_then(|v| v.as_str())
             .ok_or_else(|| "Invalid response format".to_string())?
             .to_string();

@@ -1,16 +1,17 @@
 //! TinyClaw - A minimal implementation of OpenClaw in Rust
-//! 
+//!
 //! This is the entry point for the TinyClaw Gateway.
 
-use tiny_claw::chat;
 use parking_lot::RwLock;
 use std::sync::Arc;
 use std::time::Instant;
+use tiny_claw::chat;
 use tokio::signal;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
 
 mod agent;
+mod channels;
 mod common;
 mod config;
 mod gateway;
@@ -22,6 +23,11 @@ mod ratelimit;
 mod tui;
 mod types;
 
+use agent::{
+    MemoryManager, ProactiveAlertManager, Scheduler, SessionAccomplishmentsManager,
+    SessionNotesManager, SessionProfileManager, SessionSkillManager, SkillRegistry, TaskManager,
+    ToolPatternLearner,
+};
 use common::logging;
 use config::{load_config, Config};
 use gateway::events::EventEmitter;
@@ -33,13 +39,12 @@ use metrics::MetricsCollector;
 use persistence::HistoryManager;
 use preferences::PreferencesManager;
 use ratelimit::RateLimiter;
-use agent::{SkillRegistry, SessionSkillManager, TaskManager, Scheduler, SessionNotesManager, MemoryManager, ToolPatternLearner, SessionAccomplishmentsManager, SessionProfileManager, ProactiveAlertManager};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Record start time
     let start_time = Instant::now();
-    
+
     // Initialize logging
     let log_dir = logging::default_log_dir();
     if let Err(e) = logging::init_logging(log_dir) {
@@ -55,12 +60,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Check for --chat flag (interactive CLI chat client)
     if args.contains(&"--chat".to_string()) || args.contains(&"-c".to_string()) {
-        let url = args.iter()
+        let url = args
+            .iter()
             .position(|a| a == "--url" || a == "-u")
             .and_then(|i| args.get(i + 1))
             .map(String::from)
             .unwrap_or_else(|| "ws://127.0.0.1:18790".to_string());
-        
+
         println!("🪶 TinyClaw Chat Client connecting to {}", url);
         let rt = tokio::runtime::Runtime::new()?;
         if let Err(e) = rt.block_on(async { chat::run_chat(&url).await }) {
@@ -85,13 +91,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let db_path = if persistence_path.starts_with('/') {
             std::path::PathBuf::from(persistence_path)
         } else {
-            let base = data_dir
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| {
-                    dirs::data_dir()
-                        .unwrap_or_else(|| std::path::PathBuf::from("."))
-                        .join("tiny_claw")
-                });
+            let base = data_dir.map(std::path::PathBuf::from).unwrap_or_else(|| {
+                dirs::data_dir()
+                    .unwrap_or_else(|| std::path::PathBuf::from("."))
+                    .join("tiny_claw")
+            });
             base.join(&persistence_path)
         };
         // Ensure parent directory exists
@@ -104,7 +108,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Arc::new(manager)
             }
             Err(e) => {
-                warn!("Failed to enable SQLite persistence, using in-memory: {}", e);
+                warn!(
+                    "Failed to enable SQLite persistence, using in-memory: {}",
+                    e
+                );
                 Arc::new(HistoryManager::new())
             }
         }
@@ -118,14 +125,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join("tiny_claw")
         .join("execution_safety");
-    let safety_manager = Arc::new(crate::agent::ExecutionSafetyManager::new(execution_safety_dir));
+    let safety_manager = Arc::new(crate::agent::ExecutionSafetyManager::new(
+        execution_safety_dir,
+    ));
     info!("Execution safety manager initialized");
 
     let event_emitter = Arc::new(EventEmitter::new());
-    let agent = Arc::new(agent::Agent::new(Arc::new(RwLock::new(
-        config.read().agent.clone(),
-    ))).with_event_emitter(event_emitter.clone()).with_safety_manager(safety_manager.clone()));
-    
+    let agent = Arc::new(
+        agent::Agent::new(Arc::new(RwLock::new(config.read().agent.clone())))
+            .with_event_emitter(event_emitter.clone())
+            .with_safety_manager(safety_manager.clone()),
+    );
+
     // Create turn history manager with persistence
     let turn_history_dir = dirs::config_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
@@ -182,8 +193,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join("tiny_claw")
         .join("session_accomplishments");
-    let session_accomplishments = Arc::new(SessionAccomplishmentsManager::new(accomplishments_dir.clone()));
-    info!("Session accomplishments manager initialized (dir: {:?})", accomplishments_dir);
+    let session_accomplishments = Arc::new(SessionAccomplishmentsManager::new(
+        accomplishments_dir.clone(),
+    ));
+    info!(
+        "Session accomplishments manager initialized (dir: {:?})",
+        accomplishments_dir
+    );
 
     // Create session profile manager for session metadata (description, color, tags)
     let profiles_dir = dirs::config_dir()
@@ -191,7 +207,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .join("tiny_claw")
         .join("session_profiles");
     let session_profiles = Arc::new(SessionProfileManager::new(profiles_dir.clone()));
-    info!("Session profile manager initialized (dir: {:?})", profiles_dir);
+    info!(
+        "Session profile manager initialized (dir: {:?})",
+        profiles_dir
+    );
 
     // Create proactive alert manager for agent-initiated notifications
     let proactive_alerts = Arc::new(RwLock::new(ProactiveAlertManager::new()));
@@ -203,27 +222,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .join("tiny_claw")
         .join("self_evaluation");
     let self_evaluation_manager = if let Err(e) = std::fs::create_dir_all(&self_eval_dir) {
-        tracing::warn!("Failed to create self-evaluation dir: {}, using in-memory", e);
+        tracing::warn!(
+            "Failed to create self-evaluation dir: {}, using in-memory",
+            e
+        );
         Arc::new(agent::SelfEvaluationManager::new())
     } else {
-        Arc::new(agent::SelfEvaluationManager::with_persistence(self_eval_dir))
+        Arc::new(agent::SelfEvaluationManager::with_persistence(
+            self_eval_dir,
+        ))
     };
     info!("Self-evaluation manager initialized");
-    
+
     // Create session quality manager for tracking session quality metrics
     let session_quality_manager = Arc::new(agent::SessionQualityManager::new());
     info!("Session quality manager initialized");
-    
+
     // Create context health monitor for tracking context utilization and health
     let context_health_monitor = Arc::new(agent::ContextHealthMonitor::default());
     info!("Context health monitor initialized");
-    
+
     // Create conversation summary manager for tracking conversation state
     let conversation_summary_manager = Arc::new(parking_lot::RwLock::new(
-        crate::agent::ConversationSummaryManager::new()
+        crate::agent::ConversationSummaryManager::new(),
     ));
     info!("Conversation summary manager initialized");
-    
+
     // Create metrics collector and rate limiter
     let metrics = Arc::new(MetricsCollector::new());
     let rate_limiter = Arc::new(RateLimiter::new());
@@ -235,13 +259,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let persist_path = if skills_path.starts_with('/') {
             std::path::PathBuf::from(&skills_path)
         } else {
-            let base = data_dir
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| {
-                    dirs::data_dir()
-                        .unwrap_or_else(|| std::path::PathBuf::from("."))
-                        .join("tiny_claw")
-                });
+            let base = data_dir.map(std::path::PathBuf::from).unwrap_or_else(|| {
+                dirs::data_dir()
+                    .unwrap_or_else(|| std::path::PathBuf::from("."))
+                    .join("tiny_claw")
+            });
             base.join(&skills_path)
         };
         // Ensure parent directory exists
@@ -261,14 +283,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let task_manager = Arc::new(
         TaskManager::new()
             .with_event_emitter(event_emitter.clone())
-            .with_agent(agent.clone())
+            .with_agent(agent.clone()),
     );
 
     // Create scheduler with event emitter and task manager
     let scheduler = Arc::new(
         Scheduler::new()
             .with_event_emitter(event_emitter.clone())
-            .with_task_manager(task_manager.clone())
+            .with_task_manager(task_manager.clone()),
     );
     scheduler.start();
     info!("Scheduled task scheduler started");
@@ -352,8 +374,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Spawn WebSocket server
     let server_config = config.clone();
-    let suggestion_engines: std::sync::Arc<parking_lot::RwLock<std::collections::HashMap<String, crate::agent::suggestion::SuggestionEngine>>> =
-        std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new()));
+    let suggestion_engines: std::sync::Arc<
+        parking_lot::RwLock<
+            std::collections::HashMap<String, crate::agent::suggestion::SuggestionEngine>,
+        >,
+    > = std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new()));
     let suggestion_engines_ws = suggestion_engines.clone();
     let ws_ctx_clone = HandlerContext::new(
         session_manager.clone(),
@@ -363,14 +388,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent.clone(),
         shutdown_tx.clone(),
         skill_manager.clone(), // skill_manager was already cloned into http_state, clone again for WS
-        task_manager.clone(), // TaskManager for background task execution
-        scheduler.clone(), // Scheduler for scheduled task triggering
+        task_manager.clone(),  // TaskManager for background task execution
+        scheduler.clone(),     // Scheduler for scheduled task triggering
         suggestion_engines_ws, // Suggestion engines for proactive suggestions
         preferences_manager.clone(), // User preferences manager
         session_notes_manager.clone(), // Session notes manager
         suggestion_manager.clone(), // Suggestion manager for interactive suggestions
         memory_manager.clone(), // Memory manager for long-term fact storage
-        turn_history.clone(), // Turn history manager
+        turn_history.clone(),  // Turn history manager
         conversation_summary_manager.clone(), // Conversation summary manager
         self_evaluation_manager.clone(), // Self-evaluation manager
         session_quality_manager.clone(), // Session quality manager
@@ -382,28 +407,71 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         skill_tracker.clone(), // Skill tracker for tracking skill effectiveness
         skill_synergy.clone(), // Skill synergy analyzer for skill pair analysis
     );
-    
+
     let ws_handle = tokio::spawn(async move {
-        if let Err(e) = server::start_server(server_config, ws_ctx_clone, shutdown_rx, server_state).await {
+        if let Err(e) =
+            server::start_server(server_config, ws_ctx_clone, shutdown_rx, server_state).await
+        {
             error!("WebSocket server error: {}", e);
         }
     });
 
     // Spawn HTTP server
-    let http_port = 8080u16;
+    // Spawn HTTP server
+    // HTTP port: TINYCLAW_HTTP_PORT overrides the built-in 8080 default (useful
+    // on fnOS where 8080 may already be taken by another app).
+    let http_port: u16 = std::env::var("TINYCLAW_HTTP_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8080u16);
     let http_addr = format!("0.0.0.0:{}", http_port);
-    
-    // Get static files directory (examples folder in project root)
-    let static_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
-    
+
+    // Resolve static files directory at runtime:
+    //   1) TINYCLAW_STATIC_DIR env var (used by the fpOS package)
+    //   2) ./examples relative to the current working directory
+    //   3) compile-time CARGO_MANIFEST_DIR/examples (local `cargo run` convenience)
+    let static_dir = std::env::var("TINYCLAW_STATIC_DIR")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            let cwd = std::env::current_dir().ok()?.join("examples");
+            if cwd.is_dir() { Some(cwd) } else { None }
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples"));
+    let static_dir_str = static_dir.to_string_lossy().to_string();
+    info!("Static files dir: {}", static_dir_str);
+
     let http_state_clone = http_state.clone();
     let http_handle = tokio::spawn(async move {
-        let router = create_router(http_state_clone, static_dir.to_str().unwrap_or("examples"));
+        let router = create_router(http_state_clone, &static_dir_str);
         let listener = tokio::net::TcpListener::bind(&http_addr).await.unwrap();
         info!("HTTP server listening on http://{}", http_addr);
         info!("Admin UI available at http://{}/admin.html", http_addr);
         axum::serve(listener, router).await.unwrap();
     });
+
+    // Spawn IM channel adapters (webhook, dingtalk, qq, lark, wechat).
+    // Inbound messages are routed to the agent and replies sent back through
+    // the originating channel.
+    {
+        let channels_cfg = config.read().channels.clone();
+        let (in_tx, in_rx) = tokio::sync::mpsc::channel::<channels::InboundMessage>(256);
+        match channels::spawn_channels(&channels_cfg, in_tx).await {
+            Ok(handles) if !handles.is_empty() => {
+                info!(count = handles.len(), "IM channels started");
+                let handles = Arc::new(handles);
+                let dispatch_agent = agent.clone();
+                tokio::spawn(channels::run_dispatch_loop(in_rx, handles, dispatch_agent));
+            }
+            Ok(_) => {
+                info!("No IM channels enabled");
+            }
+            Err(e) => {
+                error!(error = %e, "Failed to start IM channels");
+            }
+        }
+    }
 
     // Wait for shutdown signal
     let shutdown_time = tokio::select! {
@@ -458,12 +526,12 @@ fn load_or_default_config() -> Config {
 
 /// Run TUI mode
 fn run_tui_mode() -> Result<(), Box<dyn std::error::Error>> {
-    use ratatui::Terminal;
-    use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
     use crossterm::execute;
+    use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
+    use ratatui::Terminal;
 
     let version = env!("CARGO_PKG_VERSION").to_string();
-    
+
     // Setup terminal
     std::panic::set_hook(Box::new(|_| {
         // Restore terminal on panic
@@ -472,10 +540,10 @@ fn run_tui_mode() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut stdout = std::io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
-    
+
     let backend = ratatui::backend::CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
-    
+
     // Run TUI
     if let Err(e) = tui::run_tui(&mut terminal, version) {
         eprintln!("TUI error: {}", e);
@@ -483,6 +551,6 @@ fn run_tui_mode() -> Result<(), Box<dyn std::error::Error>> {
 
     // Restore terminal
     execute!(std::io::stdout(), LeaveAlternateScreen)?;
-    
+
     Ok(())
 }

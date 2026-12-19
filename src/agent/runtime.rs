@@ -6,13 +6,13 @@ use crate::agent::client::Agent;
 use crate::agent::context::{AgentContext, ExecutionState};
 use crate::agent::context_manager::{ContextManager, ContextOptions};
 use crate::agent::context_summarizer::{ContextSummarizer, SummarizerConfig};
-use crate::agent::tools::{ToolExecutor, ToolResult};
 use crate::agent::tool_result_formatter::ToolResultFormatter;
-use crate::agent::turn_log::{TurnLog, TurnLogEntry, TurnAction};
+use crate::agent::tools::{ToolExecutor, ToolResult};
+use crate::agent::turn_log::{TurnAction, TurnLog, TurnLogEntry};
 use crate::common::Result;
 use crate::gateway::events::{Event, EventEmitter};
-use crate::persistence::HistoryManager;
 use crate::gateway::session::SessionManager;
+use crate::persistence::HistoryManager;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -123,8 +123,10 @@ impl AgentRuntime {
         let config = SummarizerConfig::default();
         let summarizer = ContextSummarizer::with_agent(agent);
         *self.summarizer.write() = Some(Arc::new(summarizer));
-        info!("Context summarizer enabled with config: min_msgs={}, threshold={} tokens",
-              config.min_messages, config.token_threshold);
+        info!(
+            "Context summarizer enabled with config: min_msgs={}, threshold={} tokens",
+            config.min_messages, config.token_threshold
+        );
     }
 
     /// Check if context summarizer is enabled
@@ -138,7 +140,12 @@ impl AgentRuntime {
     }
 
     /// Update the summarizer configuration
-    pub fn update_summarizer_config(&self, min_messages: Option<usize>, token_threshold: Option<usize>, enabled: Option<bool>) -> bool {
+    pub fn update_summarizer_config(
+        &self,
+        min_messages: Option<usize>,
+        token_threshold: Option<usize>,
+        enabled: Option<bool>,
+    ) -> bool {
         let guard = self.summarizer.read();
         if let Some(summarizer) = guard.as_ref() {
             summarizer.update_config(min_messages, token_threshold, enabled);
@@ -161,20 +168,16 @@ impl AgentRuntime {
     }
 
     /// Execute a complete agent turn with tool calling loop
-    pub async fn run_turn(
-        &self,
-        context: &AgentContext,
-        user_message: &str,
-    ) -> Result<String> {
+    pub async fn run_turn(&self, context: &AgentContext, user_message: &str) -> Result<String> {
         info!(session_id = %context.session_id, "Starting agent turn");
-        
+
         // Reset state
         context.reset_turns();
         context.set_state(ExecutionState::Thinking);
-        
+
         // Add user message to history
         context.add_user_message(user_message);
-        
+
         // Start turn execution log
         let mut turn_log = TurnLog::new();
         let emit_events = self.config.read().emit_events;
@@ -196,7 +199,7 @@ impl AgentRuntime {
         // Main tool calling loop
         loop {
             context.increment_turn();
-            
+
             if context.max_turns_reached() {
                 warn!(session_id = %context.session_id, "Max turns reached, stopping loop");
                 context.set_state(ExecutionState::Finished);
@@ -213,13 +216,13 @@ impl AgentRuntime {
 
                 return Ok("Maximum turns reached. I need to stop here.".to_string());
             }
-            
+
             // Get response from model
             context.set_state(ExecutionState::Thinking);
             let response_start = Instant::now();
             let response = self.get_model_response(context).await?;
             let response_duration_ms = response_start.elapsed().as_millis() as u64;
-            
+
             // Check if we have text to return
             if let Some(text) = &response.text {
                 if text.is_empty() {
@@ -246,7 +249,7 @@ impl AgentRuntime {
                     if response.stop_reason.as_deref() == Some("end_turn") {
                         context.add_assistant_message(text);
                         context.set_state(ExecutionState::Finished);
-                        
+
                         // Record response in turn log
                         turn_log.record_response(text, response_duration_ms);
                         emit_log_update(TurnLogEntry {
@@ -281,19 +284,19 @@ impl AgentRuntime {
                                 });
                             }
                         }
-                        
+
                         return Ok(text.clone());
                     }
                 }
             }
-            
+
             // Process tool calls
             if let Some(tool_calls) = &response.tool_calls {
                 for tool_call in tool_calls {
-                    context.set_state(ExecutionState::UsingTool { 
-                        tool: tool_call.name.clone() 
+                    context.set_state(ExecutionState::UsingTool {
+                        tool: tool_call.name.clone(),
                     });
-                    
+
                     // Emit tool use event
                     if emit_events {
                         if let Some(emitter) = &self.event_emitter {
@@ -304,18 +307,23 @@ impl AgentRuntime {
                             });
                         }
                     }
-                    
+
                     // Execute tool with timing
                     let tool_start = Instant::now();
-                    let result = self.execute_tool(&tool_call.name, &tool_call.arguments).await;
+                    let result = self
+                        .execute_tool(&tool_call.name, &tool_call.arguments)
+                        .await;
                     let tool_duration_ms = tool_start.elapsed().as_millis() as u64;
-                    
+
                     // Format tool result - use ToolResultFormatter for enhanced readability
                     let (tool_result_str, tool_success) = match &result {
-                        Ok(r) => (ToolResultFormatter::format(&tool_call.name, r, tool_duration_ms), r.success),
+                        Ok(r) => (
+                            ToolResultFormatter::format(&tool_call.name, r, tool_duration_ms),
+                            r.success,
+                        ),
                         Err(e) => (format!("Tool execution error: {}", e), false),
                     };
-                    
+
                     context.history_manager.add_message(
                         &context.session_id,
                         crate::types::Message::tool(
@@ -324,7 +332,7 @@ impl AgentRuntime {
                             &tool_call.name,
                         ),
                     );
-                    
+
                     // Record in turn log
                     turn_log.record_tool(
                         &tool_call.name,
@@ -350,7 +358,7 @@ impl AgentRuntime {
                         },
                     };
                     emit_log_update(log_entry);
-                    
+
                     // Emit tool result event
                     if emit_events {
                         if let Some(emitter) = &self.event_emitter {
@@ -361,12 +369,12 @@ impl AgentRuntime {
                             });
                         }
                     }
-                    
+
                     // Check execution safety after tool execution
                     let safety_manager = self.safety_manager.read().clone();
                     if let Some(safety_mgr) = safety_manager {
                         let safety_result = safety_mgr.record_tool_turn(&session_id);
-                        
+
                         // Emit warning if approaching limit
                         if matches!(safety_result, crate::agent::SafetyCheckResult::Warning) {
                             if let Some(state) = safety_mgr.get_state(&session_id) {
@@ -383,14 +391,16 @@ impl AgentRuntime {
                                 }
                             }
                         }
-                        
+
                         // Handle safety event (halt/stop)
-                        if let crate::agent::SafetyCheckResult::SafetyEvent(action) = &safety_result {
+                        if let crate::agent::SafetyCheckResult::SafetyEvent(action) = &safety_result
+                        {
                             // Get consecutive turns from safety state
-                            let consecutive_turns = safety_mgr.get_state(&session_id)
+                            let consecutive_turns = safety_mgr
+                                .get_state(&session_id)
                                 .map(|s| s.consecutive_tool_turns)
                                 .unwrap_or(0);
-                            
+
                             if emit_events {
                                 if let Some(emitter) = &self.event_emitter {
                                     emitter.emit(Event::ExecutionSafetyHalted {
@@ -400,7 +410,7 @@ impl AgentRuntime {
                                     });
                                 }
                             }
-                            
+
                             // Return appropriate message based on action
                             let halt_message = match action {
                                 crate::agent::SafetyAction::Stop => {
@@ -410,14 +420,15 @@ impl AgentRuntime {
                                     "Execution halted, awaiting user confirmation.".to_string()
                                 }
                                 crate::agent::SafetyAction::Summarize => {
-                                    "Context limit approaching, considering summarization...".to_string()
+                                    "Context limit approaching, considering summarization..."
+                                        .to_string()
                                 }
                                 crate::agent::SafetyAction::Warn => {
                                     // Shouldn't reach here but handle anyway
                                     continue;
                                 }
                             };
-                            
+
                             context.set_state(ExecutionState::Finished);
                             if emit_events {
                                 if let Some(emitter) = &self.event_emitter {
@@ -433,7 +444,9 @@ impl AgentRuntime {
                 }
             } else {
                 // No tool calls and no text, we're done
-                if response.text.is_none() || response.text.as_ref().map(|s| s.is_empty()).unwrap_or(true) {
+                if response.text.is_none()
+                    || response.text.as_ref().map(|s| s.is_empty()).unwrap_or(true)
+                {
                     context.set_state(ExecutionState::Finished);
 
                     if emit_events {
@@ -483,7 +496,8 @@ impl AgentRuntime {
         // Step 2: Apply context management (truncation or summarization)
         let (truncated_history, current_message) = if !needs_truncation {
             // No truncation needed, use history as-is
-            let prev_history: Vec<_> = history.iter()
+            let prev_history: Vec<_> = history
+                .iter()
                 .take(history.len().saturating_sub(1))
                 .map(|m| {
                     let role = match m.role {
@@ -495,7 +509,10 @@ impl AgentRuntime {
                     (role.to_string(), m.content.clone())
                 })
                 .collect();
-            let current = history.last().map(|m| m.content.clone()).unwrap_or_default();
+            let current = history
+                .last()
+                .map(|m| m.content.clone())
+                .unwrap_or_default();
             (prev_history, current)
         } else if let Some(summarizer) = summarizer_opt {
             // Try AI summarization (no locks held at this point)
@@ -523,17 +540,22 @@ impl AgentRuntime {
                     }
                     // Build history with summary message
                     let summary_msg = ContextSummarizer::create_summary_message(&summary);
-                    let recent_msgs: Vec<_> = history.iter()
+                    let recent_msgs: Vec<_> = history
+                        .iter()
                         .skip(history.len().saturating_sub(keep_recent))
                         .cloned()
                         .collect();
-                    
+
                     // Format for response
                     let mut all_msgs = vec![summary_msg];
                     all_msgs.extend(recent_msgs);
-                    
-                    let current = all_msgs.last().map(|m| m.content.clone()).unwrap_or_default();
-                    let prev_history: Vec<_> = all_msgs.iter()
+
+                    let current = all_msgs
+                        .last()
+                        .map(|m| m.content.clone())
+                        .unwrap_or_default();
+                    let prev_history: Vec<_> = all_msgs
+                        .iter()
                         .take(all_msgs.len().saturating_sub(1))
                         .map(|m| {
                             let role = match m.role {
@@ -552,7 +574,10 @@ impl AgentRuntime {
                     self.apply_fallback_truncation(&history)
                 }
                 Err(e) => {
-                    warn!("Context summarization failed: {}, falling back to truncation", e);
+                    warn!(
+                        "Context summarization failed: {}, falling back to truncation",
+                        e
+                    );
                     self.apply_fallback_truncation(&history)
                 }
             }
@@ -562,12 +587,15 @@ impl AgentRuntime {
         };
 
         // Send to agent with conversation history
-        let response_text = context.agent.send_message_with_history(
-            &context.session_id,
-            &current_message,
-            &truncated_history,
-            None
-        ).await?;
+        let response_text = context
+            .agent
+            .send_message_with_history(
+                &context.session_id,
+                &current_message,
+                &truncated_history,
+                None,
+            )
+            .await?;
 
         Ok(ModelResponse {
             text: Some(response_text),
@@ -577,7 +605,10 @@ impl AgentRuntime {
     }
 
     /// Apply fallback truncation when summarization is not available or fails
-    fn apply_fallback_truncation(&self, history: &[crate::types::Message]) -> (Vec<(String, String)>, String) {
+    fn apply_fallback_truncation(
+        &self,
+        history: &[crate::types::Message],
+    ) -> (Vec<(String, String)>, String) {
         let cm = self.context_manager.read();
         let truncated = cm.truncate_to_fit(history);
         tracing::debug!(
@@ -585,8 +616,12 @@ impl AgentRuntime {
             history.len(),
             truncated.len()
         );
-        let current = truncated.last().map(|m| m.content.clone()).unwrap_or_default();
-        let prev_history: Vec<_> = truncated.iter()
+        let current = truncated
+            .last()
+            .map(|m| m.content.clone())
+            .unwrap_or_default();
+        let prev_history: Vec<_> = truncated
+            .iter()
             .take(truncated.len().saturating_sub(1))
             .map(|m| {
                 let role = match m.role {
@@ -602,18 +637,22 @@ impl AgentRuntime {
     }
 
     /// Execute a tool
-    async fn execute_tool(&self, tool_name: &str, arguments: &serde_json::Value) -> Result<ToolResult> {
+    async fn execute_tool(
+        &self,
+        tool_name: &str,
+        arguments: &serde_json::Value,
+    ) -> Result<ToolResult> {
         info!(tool_name = %tool_name, args = ?arguments, "Executing tool");
-        
+
         // Add any required fields to arguments
         let args = arguments.clone();
-        
+
         let result = self.tool_executor.execute(tool_name, args).await;
-        
+
         if !result.success {
             warn!(tool_name = %tool_name, error = ?result.error, "Tool execution failed");
         }
-        
+
         Ok(result)
     }
 

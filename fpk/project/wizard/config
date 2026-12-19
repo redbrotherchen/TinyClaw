@@ -1,0 +1,25 @@
+[
+  {
+    "stepTitle": "TinyClaw 配置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "TinyClaw 默认使用 18801 端口作为 Web 管理界面。"
+      },
+      {
+        "type": "text",
+        "field": "launcher_port",
+        "label": "Web 管理端口",
+        "initValue": "18801",
+        "rules": [
+          { "required": true, "message": "请输入端口号" },
+          { "pattern": "^[0-9]+$", "message": "请输入有效的端口号" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "配置、记忆与历史数据存放在应用资源目录，可在应用设置中查看。"
+      }
+    ]
+  }
+]

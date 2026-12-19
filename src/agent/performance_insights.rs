@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-use super::turn_history::{TurnHistoryManager, TurnRecord};
 use super::self_evaluation::SelfEvaluationManager;
+use super::turn_history::{TurnHistoryManager, TurnRecord};
 
 /// Category of performance insight
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -108,7 +108,14 @@ impl PerformanceInsight {
         suggestions: Vec<String>,
         data: serde_json::Value,
     ) -> Self {
-        Self::new(InsightCategory::OptimizationSuggestion, InsightSeverity::Info, title, description, suggestions, data)
+        Self::new(
+            InsightCategory::OptimizationSuggestion,
+            InsightSeverity::Info,
+            title,
+            description,
+            suggestions,
+            data,
+        )
     }
 
     /// Create a suggestion-level insight
@@ -118,7 +125,14 @@ impl PerformanceInsight {
         suggestions: Vec<String>,
         data: serde_json::Value,
     ) -> Self {
-        Self::new(InsightCategory::OptimizationSuggestion, InsightSeverity::Suggestion, title, description, suggestions, data)
+        Self::new(
+            InsightCategory::OptimizationSuggestion,
+            InsightSeverity::Suggestion,
+            title,
+            description,
+            suggestions,
+            data,
+        )
     }
 
     /// Create a warning-level insight
@@ -128,7 +142,14 @@ impl PerformanceInsight {
         suggestions: Vec<String>,
         data: serde_json::Value,
     ) -> Self {
-        Self::new(InsightCategory::PatternDetection, InsightSeverity::Warning, title, description, suggestions, data)
+        Self::new(
+            InsightCategory::PatternDetection,
+            InsightSeverity::Warning,
+            title,
+            description,
+            suggestions,
+            data,
+        )
     }
 }
 
@@ -258,74 +279,76 @@ impl PerformanceInsightsEngine {
         self_eval_manager: &SelfEvaluationManager,
     ) -> PerformanceAnalysis {
         let mut analysis = PerformanceAnalysis::default();
-        
+
         // Get all turn records (HashMap<String, Vec<TurnRecord>>)
         let all_turns_map = turn_history.get_all_sessions_turns();
-        
+
         // Flatten into a single Vec
         let all_turns: Vec<TurnRecord> = all_turns_map.into_values().flatten().collect();
-        
+
         analysis.turns_analyzed = all_turns.len() as u64;
-        
+
         if all_turns.is_empty() {
             return analysis;
         }
-        
+
         // Analyze tool efficiency
         analysis.tool_efficiency = self.analyze_tool_efficiency(&all_turns);
-        
+
         // Analyze quality trends
         analysis.quality_trend = self.analyze_quality_trends(&all_turns, self_eval_manager);
-        
+
         // Detect tool patterns
         if all_turns.len() as u64 >= self.min_turns_for_patterns {
             analysis.tool_patterns = self.detect_tool_patterns(&all_turns);
         }
-        
+
         // Generate insights from analysis
         analysis.insights = self.generate_insights(&analysis);
-        
+
         analysis
     }
 
     /// Analyze tool efficiency from turn records
     fn analyze_tool_efficiency(&self, turns: &[TurnRecord]) -> ToolEfficiencySummary {
         let mut summary = ToolEfficiencySummary::default();
-        
+
         // Aggregate tool statistics
         let mut tool_stats: HashMap<String, ToolAggStats> = HashMap::new();
         let mut total_tools = 0u64;
         let mut most_used = (String::new(), 0u64);
-        
+
         for turn in turns {
             for tool in &turn.tools {
                 total_tools += 1;
-                
-                let stats = tool_stats.entry(tool.name.clone()).or_insert_with(|| ToolAggStats {
-                    total_calls: 0,
-                    successful_calls: 0,
-                    total_duration_ms: 0,
-                });
+
+                let stats = tool_stats
+                    .entry(tool.name.clone())
+                    .or_insert_with(|| ToolAggStats {
+                        total_calls: 0,
+                        successful_calls: 0,
+                        total_duration_ms: 0,
+                    });
                 stats.total_calls += 1;
                 if tool.success {
                     stats.successful_calls += 1;
                 }
                 stats.total_duration_ms += tool.duration_ms;
-                
+
                 if stats.total_calls > most_used.1 {
                     most_used = (tool.name.clone(), stats.total_calls);
                 }
             }
         }
-        
+
         if !turns.is_empty() {
             summary.avg_tools_per_turn = total_tools as f64 / turns.len() as f64;
         }
-        
+
         if !most_used.0.is_empty() {
             summary.most_used_tool = Some(most_used.0);
         }
-        
+
         // Find most and least efficient tools (need minimum calls)
         let mut tool_scores: Vec<(String, f64)> = Vec::new();
         for (name, stats) in &tool_stats {
@@ -342,24 +365,24 @@ impl PerformanceInsightsEngine {
                 // Combined score: 60% success rate, 40% speed
                 let combined = success_score * 0.6 + (1.0 - speed_score) * 0.4;
                 tool_scores.push((name.clone(), combined));
-                
+
                 // Check for problematic tools (high failure rate)
                 if success_score < (1.0 - self.failure_rate_threshold) {
                     summary.problematic_tools.push(name.clone());
                 }
             }
         }
-        
+
         // Sort by score (lower is better)
         tool_scores.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        
+
         if let Some((name, _)) = tool_scores.first() {
             summary.most_efficient_tool = Some(name.clone());
         }
         if let Some((name, _)) = tool_scores.last() {
             summary.least_efficient_tool = Some(name.clone());
         }
-        
+
         summary
     }
 
@@ -370,14 +393,14 @@ impl PerformanceInsightsEngine {
         self_eval_manager: &SelfEvaluationManager,
     ) -> QualityTrend {
         let mut trend = QualityTrend::default();
-        
+
         if turns.is_empty() {
             return trend;
         }
-        
+
         // Get recent self-evaluations
         let recent_evals = self_eval_manager.get_recent(20);
-        
+
         if recent_evals.len() < 2 {
             // Not enough data for trend
             if let Some(eval) = recent_evals.first() {
@@ -385,21 +408,21 @@ impl PerformanceInsightsEngine {
             }
             return trend;
         }
-        
+
         // Split into recent and older groups
         let mid_point = recent_evals.len() / 2;
         let recent: Vec<_> = recent_evals.iter().take(mid_point).collect();
         let older: Vec<_> = recent_evals.iter().skip(mid_point).collect();
-        
+
         let current_avg = recent.iter().map(|e| e.overall_score).sum::<f64>() / recent.len() as f64;
         let previous_avg = older.iter().map(|e| e.overall_score).sum::<f64>() / older.len() as f64;
-        
+
         trend.current_score = current_avg * 100.0;
         trend.previous_score = previous_avg * 100.0;
-        
+
         let change = trend.current_score - trend.previous_score;
         trend.trend_magnitude = change.abs();
-        
+
         if change > 5.0 {
             trend.trend_direction = "improving".to_string();
         } else if change < -5.0 {
@@ -407,29 +430,29 @@ impl PerformanceInsightsEngine {
         } else {
             trend.trend_direction = "stable".to_string();
         }
-        
+
         trend
     }
 
     /// Detect common tool usage patterns
     fn detect_tool_patterns(&self, turns: &[TurnRecord]) -> Vec<ToolPattern> {
         let mut pattern_counts: HashMap<String, PatternData> = HashMap::new();
-        
+
         for turn in turns {
             if turn.tools.is_empty() {
                 continue;
             }
-            
+
             // Build ordered tool sequence
             let tools: Vec<&str> = turn.tools.iter().map(|t| t.name.as_str()).collect();
-            
+
             // Record the sequence
             for window_size in 1..=tools.len().min(4) {
                 for start in 0..=(tools.len() - window_size) {
                     let end = start + window_size;
                     let pattern: Vec<&str> = tools[start..end].to_vec();
                     let key = pattern.join(" → ");
-                    
+
                     let data = pattern_counts.entry(key).or_insert_with(|| PatternData {
                         tools: pattern.iter().map(|s| s.to_string()).collect(),
                         occurrences: 0,
@@ -442,7 +465,7 @@ impl PerformanceInsightsEngine {
                 }
             }
         }
-        
+
         // Convert to patterns, filter for reliability
         let mut patterns: Vec<ToolPattern> = pattern_counts
             .into_values()
@@ -451,17 +474,18 @@ impl PerformanceInsightsEngine {
                 tools: p.tools,
                 occurrences: p.occurrences,
                 success_rate: p.successful_occurrences as f64 / p.occurrences as f64,
-                is_reliable: p.occurrences >= 3 && p.successful_occurrences as f64 / p.occurrences as f64 >= 0.8,
+                is_reliable: p.occurrences >= 3
+                    && p.successful_occurrences as f64 / p.occurrences as f64 >= 0.8,
             })
             .collect();
-        
+
         // Sort by reliability and occurrence
         patterns.sort_by(|a, b| {
             let a_score = if a.is_reliable { 1000 } else { 0 } + a.occurrences as i32;
             let b_score = if b.is_reliable { 1000 } else { 0 } + b.occurrences as i32;
             b_score.cmp(&a_score)
         });
-        
+
         patterns.truncate(10);
         patterns
     }
@@ -469,20 +493,24 @@ impl PerformanceInsightsEngine {
     /// Generate actionable insights from analysis data
     fn generate_insights(&self, analysis: &PerformanceAnalysis) -> Vec<PerformanceInsight> {
         let mut insights = Vec::new();
-        
+
         // Insight: Most efficient tool
         if let Some(ref tool) = analysis.tool_efficiency.most_efficient_tool {
             insights.push(PerformanceInsight::info(
                 format!("{} is your most efficient tool", tool),
-                "This tool has the best combination of success rate and execution speed.".to_string(),
+                "This tool has the best combination of success rate and execution speed."
+                    .to_string(),
                 vec![
                     format!("Consider using {} more often for similar tasks", tool),
-                    format!("Review what makes {} effective and apply to other tools", tool),
+                    format!(
+                        "Review what makes {} effective and apply to other tools",
+                        tool
+                    ),
                 ],
                 serde_json::json!({ "tool": tool }),
             ));
         }
-        
+
         // Insight: Problematic tools
         if !analysis.tool_efficiency.problematic_tools.is_empty() {
             let tools = &analysis.tool_efficiency.problematic_tools;
@@ -497,16 +525,19 @@ impl PerformanceInsightsEngine {
                 serde_json::json!({ "tools": tools }),
             ));
         }
-        
+
         // Insight: Quality trend
         if analysis.quality_trend.trend_direction != "stable" {
             let direction = &analysis.quality_trend.trend_direction;
             let magnitude = analysis.quality_trend.trend_magnitude;
-            
+
             if direction == "improving" {
                 insights.push(PerformanceInsight::info(
                     "Agent quality is improving",
-                    format!("Quality scores have increased by {:.1}% in recent turns.", magnitude),
+                    format!(
+                        "Quality scores have increased by {:.1}% in recent turns.",
+                        magnitude
+                    ),
                     vec![
                         "Keep doing what you're doing!".to_string(),
                         "Consider noting what changes led to this improvement".to_string(),
@@ -519,7 +550,10 @@ impl PerformanceInsightsEngine {
             } else {
                 insights.push(PerformanceInsight::suggestion(
                     "Agent quality is declining",
-                    format!("Quality scores have dropped by {:.1}% in recent turns.", magnitude),
+                    format!(
+                        "Quality scores have dropped by {:.1}% in recent turns.",
+                        magnitude
+                    ),
                     vec![
                         "Review recent failed turns for patterns".to_string(),
                         "Consider if recent context changes affected performance".to_string(),
@@ -532,23 +566,27 @@ impl PerformanceInsightsEngine {
                 ));
             }
         }
-        
+
         // Insight: Reliable tool patterns
-        let reliable_patterns: Vec<_> = analysis.tool_patterns.iter()
+        let reliable_patterns: Vec<_> = analysis
+            .tool_patterns
+            .iter()
             .filter(|p| p.is_reliable && p.tools.len() > 1)
             .collect();
-        
+
         if !reliable_patterns.is_empty() {
             let pattern = reliable_patterns[0];
             insights.push(PerformanceInsight::suggestion(
                 "Reliable tool sequence detected",
-                format!("The sequence {} has a {}% success rate across {} occurrences.",
+                format!(
+                    "The sequence {} has a {}% success rate across {} occurrences.",
                     pattern.tools.join(" → "),
                     (pattern.success_rate * 100.0) as i32,
-                    pattern.occurrences),
+                    pattern.occurrences
+                ),
                 vec![
-                    format!("This pattern is reliable for similar tasks", ),
-                    format!("Consider if other tools could be added to this workflow", ),
+                    format!("This pattern is reliable for similar tasks",),
+                    format!("Consider if other tools could be added to this workflow",),
                 ],
                 serde_json::json!({
                     "pattern": pattern.tools,
@@ -557,7 +595,7 @@ impl PerformanceInsightsEngine {
                 }),
             ));
         }
-        
+
         // Insight: Average tools per turn
         let avg = analysis.tool_efficiency.avg_tools_per_turn;
         if avg > 5.0 {
@@ -573,14 +611,18 @@ impl PerformanceInsightsEngine {
         } else if avg > 0.0 && avg < 1.0 {
             insights.push(PerformanceInsight::suggestion(
                 "Low tool usage",
-                format!("Average of {:.1} tools per turn suggests mostly single-step tasks.", avg),
+                format!(
+                    "Average of {:.1} tools per turn suggests mostly single-step tasks.",
+                    avg
+                ),
                 vec![
-                    "Consider if more context or tools could help complete tasks more thoroughly".to_string(),
+                    "Consider if more context or tools could help complete tasks more thoroughly"
+                        .to_string(),
                 ],
                 serde_json::json!({ "avg_tools_per_turn": avg }),
             ));
         }
-        
+
         // Limit insights
         insights.truncate(8);
         insights
@@ -607,7 +649,7 @@ struct PatternData {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    
+
     #[test]
     fn test_insight_creation() {
         let insight = PerformanceInsight::suggestion(
@@ -616,16 +658,16 @@ mod tests {
             vec!["Suggestion 1".to_string()],
             serde_json::json!({ "test": true }),
         );
-        
+
         assert_eq!(insight.severity, InsightSeverity::Suggestion);
         assert_eq!(insight.category, InsightCategory::OptimizationSuggestion);
         assert!(!insight.id.is_empty());
     }
-    
+
     #[test]
     fn test_tool_efficiency_analysis() {
         let engine = PerformanceInsightsEngine::new();
-        
+
         // Create mock turn records
         let turns = vec![
             TurnRecord::new("session1", "read a file")
@@ -635,7 +677,7 @@ mod tests {
                 .with_response("content")
                 .with_success(true),
         ];
-        
+
         // Note: In real tests we'd use a mock TurnHistoryManager
         // This is just structural testing
         assert!(true);

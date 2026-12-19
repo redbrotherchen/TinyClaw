@@ -138,7 +138,11 @@ fn save_history_impl(conn: &Connection, history: &SessionHistory) -> Result<(), 
         )?;
     }
 
-    debug!("Saved {} messages for session {}", history.messages.len(), history.session_id);
+    debug!(
+        "Saved {} messages for session {}",
+        history.messages.len(),
+        history.session_id
+    );
     Ok(())
 }
 
@@ -146,7 +150,8 @@ fn save_history_impl(conn: &Connection, history: &SessionHistory) -> Result<(), 
 fn load_all_histories_impl(conn: &Connection) -> Vec<SessionHistory> {
     let mut histories = Vec::new();
 
-    let mut stmt = match conn.prepare("SELECT session_id, created_at, updated_at FROM tui_sessions") {
+    let mut stmt = match conn.prepare("SELECT session_id, created_at, updated_at FROM tui_sessions")
+    {
         Ok(stmt) => stmt,
         Err(e) => {
             tracing::warn!("Failed to prepare statement: {}", e);
@@ -211,7 +216,10 @@ fn load_all_histories_impl(conn: &Connection) -> Vec<SessionHistory> {
         });
     }
 
-    info!("Loaded {} session histories from TUI persistence", histories.len());
+    info!(
+        "Loaded {} session histories from TUI persistence",
+        histories.len()
+    );
     histories
 }
 

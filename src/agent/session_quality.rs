@@ -3,12 +3,12 @@
 //! Analyzes the overall quality of agent sessions and provides improvement suggestions.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use parking_lot::RwLock;
 
-use super::turn_history::TurnRecord;
 use super::self_evaluation::SelfEvaluation;
+use super::turn_history::TurnRecord;
 
 /// Quality issue types that can occur in a session
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -131,36 +131,44 @@ impl SessionQualityAnalyzer {
                 rating: 3,
             };
         }
-        
+
         let turn_count = turns.len() as u32;
-        
+
         // Calculate metrics
         let successful_turns = turns.iter().filter(|t| t.success).count() as f64;
         let task_completion_rate = successful_turns / turn_count as f64;
-        
+
         // Calculate average from self-evaluations
         let avg_response_quality = if !evaluations.is_empty() {
-            let sum: f64 = evaluations.iter()
-                .filter_map(|e| e.dimension_scores.iter()
-                    .find(|ds| ds.dimension == super::self_evaluation::EvaluationDimension::ResponseQuality))
+            let sum: f64 = evaluations
+                .iter()
+                .filter_map(|e| {
+                    e.dimension_scores.iter().find(|ds| {
+                        ds.dimension == super::self_evaluation::EvaluationDimension::ResponseQuality
+                    })
+                })
                 .map(|ds| ds.score)
                 .sum();
             sum / evaluations.len() as f64
         } else {
             0.5
         };
-        
+
         let avg_efficiency = if !evaluations.is_empty() {
-            let sum: f64 = evaluations.iter()
-                .filter_map(|e| e.dimension_scores.iter()
-                    .find(|ds| ds.dimension == super::self_evaluation::EvaluationDimension::Efficiency))
+            let sum: f64 = evaluations
+                .iter()
+                .filter_map(|e| {
+                    e.dimension_scores.iter().find(|ds| {
+                        ds.dimension == super::self_evaluation::EvaluationDimension::Efficiency
+                    })
+                })
                 .map(|ds| ds.score)
                 .sum();
             sum / evaluations.len() as f64
         } else {
             0.5
         };
-        
+
         // Tool success rate
         let all_tools: Vec<_> = turns.iter().flat_map(|t| t.tools.iter()).collect();
         let tool_success_rate = if !all_tools.is_empty() {
@@ -168,13 +176,14 @@ impl SessionQualityAnalyzer {
         } else {
             0.5
         };
-        
+
         // Total tokens
-        let total_tokens = turns.iter()
+        let total_tokens = turns
+            .iter()
             .filter_map(|t| t.token_usage.as_ref())
             .map(|u| u.total_tokens as u64)
             .sum();
-        
+
         // Average response time
         let total_duration: u64 = turns.iter().map(|t| t.duration_ms).sum();
         let avg_response_time_ms = if turn_count > 0 {
@@ -182,13 +191,25 @@ impl SessionQualityAnalyzer {
         } else {
             0
         };
-        
+
         // Detect issues
-        let issues = Self::detect_issues(turns, evaluations, task_completion_rate, tool_success_rate, total_tokens, avg_response_time_ms);
-        
+        let issues = Self::detect_issues(
+            turns,
+            evaluations,
+            task_completion_rate,
+            tool_success_rate,
+            total_tokens,
+            avg_response_time_ms,
+        );
+
         // Generate suggestions
-        let suggestions = Self::generate_suggestions(&issues, avg_response_quality, avg_efficiency, tool_success_rate);
-        
+        let suggestions = Self::generate_suggestions(
+            &issues,
+            avg_response_quality,
+            avg_efficiency,
+            tool_success_rate,
+        );
+
         // Calculate overall quality score
         let quality_score = Self::calculate_quality_score(
             task_completion_rate,
@@ -197,21 +218,23 @@ impl SessionQualityAnalyzer {
             tool_success_rate,
             &issues,
         );
-        
+
         // Calculate rating (1-5 stars)
         let rating = Self::calculate_rating(quality_score);
-        
+
         // Get timestamps
-        let started_at = turns.iter()
+        let started_at = turns
+            .iter()
             .map(|t| t.created_at)
             .min()
             .unwrap_or_else(Utc::now);
-        
-        let last_activity = turns.iter()
+
+        let last_activity = turns
+            .iter()
             .map(|t| t.created_at)
             .max()
             .unwrap_or_else(Utc::now);
-        
+
         SessionQuality {
             session_id: session_id.to_string(),
             quality_score,
@@ -229,7 +252,7 @@ impl SessionQualityAnalyzer {
             rating,
         }
     }
-    
+
     /// Detect quality issues in the session
     fn detect_issues(
         turns: &[TurnRecord],
@@ -240,19 +263,20 @@ impl SessionQualityAnalyzer {
         avg_response_time_ms: u64,
     ) -> Vec<DetectedIssue> {
         let mut issues = Vec::new();
-        
+
         // Check for repeated questions
-        let user_messages: Vec<_> = turns.iter()
+        let user_messages: Vec<_> = turns
+            .iter()
             .map(|t| t.user_message.to_lowercase())
             .collect();
-        
+
         let mut message_counts: HashMap<String, u32> = HashMap::new();
         for msg in &user_messages {
             // Group similar messages (first 30 chars)
             let key = msg.chars().take(30).collect::<String>();
             *message_counts.entry(key).or_insert(0) += 1;
         }
-        
+
         let repeated: Vec<_> = message_counts.iter().filter(|(_, &c)| c >= 3).collect();
         if !repeated.is_empty() {
             issues.push(DetectedIssue {
@@ -263,13 +287,14 @@ impl SessionQualityAnalyzer {
                 suggestion: "考虑创建 FAQ 或使用记忆功能记住用户偏好".to_string(),
             });
         }
-        
+
         // Check for tool errors
-        let tool_errors = turns.iter()
+        let tool_errors = turns
+            .iter()
             .flat_map(|t| t.tools.iter())
             .filter(|t| !t.success)
             .count() as u32;
-        
+
         if tool_errors >= 3 {
             issues.push(DetectedIssue {
                 issue_type: QualityIssue::ToolErrors,
@@ -279,14 +304,14 @@ impl SessionQualityAnalyzer {
                 suggestion: "检查工具参数和权限设置".to_string(),
             });
         }
-        
+
         // Check for high token usage
         let avg_tokens_per_turn = if !turns.is_empty() {
             total_tokens as f64 / turns.len() as f64
         } else {
             0.0
         };
-        
+
         if avg_tokens_per_turn > 3000.0 {
             issues.push(DetectedIssue {
                 issue_type: QualityIssue::HighTokenUsage,
@@ -296,7 +321,7 @@ impl SessionQualityAnalyzer {
                 suggestion: "考虑使用上下文摘要减少 token 使用".to_string(),
             });
         }
-        
+
         // Check for slow responses
         if avg_response_time_ms > 30000 {
             issues.push(DetectedIssue {
@@ -307,7 +332,7 @@ impl SessionQualityAnalyzer {
                 suggestion: "考虑优化工具调用或增加并行处理".to_string(),
             });
         }
-        
+
         // Check for low success rate
         if task_completion_rate < 0.5 {
             issues.push(DetectedIssue {
@@ -318,7 +343,7 @@ impl SessionQualityAnalyzer {
                 suggestion: "分析失败原因，改进 Agent 指令或工具选择".to_string(),
             });
         }
-        
+
         // Check for low tool success rate
         if tool_success_rate < 0.6 && turns.iter().any(|t| !t.tools.is_empty()) {
             issues.push(DetectedIssue {
@@ -329,13 +354,12 @@ impl SessionQualityAnalyzer {
                 suggestion: "检查工具使用策略和错误处理".to_string(),
             });
         }
-        
+
         // Check evaluations for dissatisfaction signals
         if !evaluations.is_empty() {
-            let low_score_count = evaluations.iter()
-                .filter(|e| e.overall_score < 0.4)
-                .count() as u32;
-            
+            let low_score_count =
+                evaluations.iter().filter(|e| e.overall_score < 0.4).count() as u32;
+
             if low_score_count >= 2 {
                 issues.push(DetectedIssue {
                     issue_type: QualityIssue::Dissatisfaction,
@@ -346,13 +370,13 @@ impl SessionQualityAnalyzer {
                 });
             }
         }
-        
+
         // Sort by severity
         issues.sort_by(|a, b| b.severity.cmp(&a.severity));
-        
+
         issues
     }
-    
+
     /// Generate improvement suggestions based on detected issues
     fn generate_suggestions(
         issues: &[DetectedIssue],
@@ -361,33 +385,33 @@ impl SessionQualityAnalyzer {
         tool_success_rate: f64,
     ) -> Vec<String> {
         let mut suggestions = Vec::new();
-        
+
         // Generate suggestions from issues
         for issue in issues.iter().take(3) {
             suggestions.push(issue.suggestion.clone());
         }
-        
+
         // Generate suggestions from metrics
         if avg_response_quality < 0.5 && suggestions.len() < 3 {
             suggestions.push("响应质量有提升空间，考虑提供更详细的答案".to_string());
         }
-        
+
         if avg_efficiency < 0.5 && suggestions.len() < 3 {
             suggestions.push("执行效率可以优化，考虑减少不必要的工具调用".to_string());
         }
-        
+
         if tool_success_rate < 0.7 && suggestions.len() < 3 {
             suggestions.push("工具使用策略需要改进".to_string());
         }
-        
+
         // Default suggestion if no issues
         if suggestions.is_empty() {
             suggestions.push("会话质量良好继续保持".to_string());
         }
-        
+
         suggestions
     }
-    
+
     /// Calculate overall quality score
     fn calculate_quality_score(
         task_completion_rate: f64,
@@ -397,30 +421,34 @@ impl SessionQualityAnalyzer {
         issues: &[DetectedIssue],
     ) -> f64 {
         // Base score from metrics
-        let metrics_score = task_completion_rate * 0.3 +
-            avg_response_quality * 0.25 +
-            avg_efficiency * 0.2 +
-            tool_success_rate * 0.25;
-        
+        let metrics_score = task_completion_rate * 0.3
+            + avg_response_quality * 0.25
+            + avg_efficiency * 0.2
+            + tool_success_rate * 0.25;
+
         // Deduct for issues (severity * 0.05)
-        let issue_penalty: f64 = issues.iter()
-            .map(|i| i.severity as f64 * 0.03)
-            .sum();
-        
+        let issue_penalty: f64 = issues.iter().map(|i| i.severity as f64 * 0.03).sum();
+
         // Final score
         let score = metrics_score - issue_penalty;
-        
+
         // Clamp to 0.0 - 1.0
         score.clamp(0.0, 1.0)
     }
-    
+
     /// Calculate rating (1-5 stars)
     fn calculate_rating(quality_score: f64) -> u8 {
-        if quality_score >= 0.9 { 5 }
-        else if quality_score >= 0.7 { 4 }
-        else if quality_score >= 0.5 { 3 }
-        else if quality_score >= 0.3 { 2 }
-        else { 1 }
+        if quality_score >= 0.9 {
+            5
+        } else if quality_score >= 0.7 {
+            4
+        } else if quality_score >= 0.5 {
+            3
+        } else if quality_score >= 0.3 {
+            2
+        } else {
+            1
+        }
     }
 }
 
@@ -437,7 +465,7 @@ impl SessionQualityManager {
             cache: RwLock::new(HashMap::new()),
         }
     }
-    
+
     /// Analyze a session's quality
     pub fn analyze_session(
         &self,
@@ -446,26 +474,29 @@ impl SessionQualityManager {
         evaluations: &[SelfEvaluation],
     ) -> SessionQuality {
         let quality = SessionQualityAnalyzer::analyze_session(session_id, turns, evaluations);
-        
+
         // Cache the result
-        self.cache.write().insert(session_id.to_string(), quality.clone());
-        
+        self.cache
+            .write()
+            .insert(session_id.to_string(), quality.clone());
+
         quality
     }
-    
+
     /// Get cached quality for a session
     pub fn get_cached(&self, session_id: &str) -> Option<SessionQuality> {
         self.cache.read().get(session_id).cloned()
     }
-    
+
     /// Clear cache for a session
     pub fn invalidate(&self, session_id: &str) {
         self.cache.write().remove(session_id);
     }
-    
+
     /// Get summary list for all cached sessions
     pub fn get_summaries(&self) -> Vec<SessionQualitySummary> {
-        self.cache.read()
+        self.cache
+            .read()
             .values()
             .map(|q| SessionQualitySummary {
                 session_id: q.session_id.clone(),
@@ -488,11 +519,17 @@ impl Default for SessionQualityManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::turn_history::{TokenUsage, ToolExecution};
     use crate::agent::self_evaluation::{DimensionScore, EvaluationDimension};
+    use crate::agent::turn_history::{TokenUsage, ToolExecution};
     use uuid::Uuid;
 
-    fn create_test_turn(message: &str, success: bool, tools: Vec<ToolExecution>, duration_ms: u64, tokens: u32) -> TurnRecord {
+    fn create_test_turn(
+        message: &str,
+        success: bool,
+        tools: Vec<ToolExecution>,
+        duration_ms: u64,
+        tokens: u32,
+    ) -> TurnRecord {
         TurnRecord {
             id: Uuid::new_v4().to_string(),
             session_id: "test".to_string(),
@@ -538,7 +575,7 @@ mod tests {
     #[test]
     fn test_empty_session() {
         let quality = SessionQualityAnalyzer::analyze_session("test", &[], &[]);
-        
+
         assert_eq!(quality.session_id, "test");
         assert_eq!(quality.turn_count, 0);
         assert_eq!(quality.rating, 3); // Default rating
@@ -553,12 +590,12 @@ mod tests {
             success: true,
             duration_ms: 100,
         }];
-        
+
         let turns = vec![create_test_turn("Hello", true, tools.clone(), 1000, 200)];
         let evaluations = vec![create_test_evaluation(0.8)];
-        
+
         let quality = SessionQualityAnalyzer::analyze_session("test", &turns, &evaluations);
-        
+
         assert!(quality.quality_score > 0.5);
         assert!(quality.rating >= 3);
         assert_eq!(quality.turn_count, 1);
@@ -573,11 +610,11 @@ mod tests {
             success: false,
             duration_ms: 100,
         }];
-        
+
         let turns = vec![create_test_turn("Hello", false, tools.clone(), 1000, 200)];
-        
+
         let quality = SessionQualityAnalyzer::analyze_session("test", &turns, &[]);
-        
+
         assert!(quality.quality_score < 0.7);
         assert!(!quality.issues.is_empty() || quality.task_completion_rate < 1.0);
     }
@@ -589,12 +626,14 @@ mod tests {
             create_test_turn("How are you?", true, vec![], 100, 100),
             create_test_turn("How are you?", true, vec![], 100, 100),
         ];
-        
+
         let quality = SessionQualityAnalyzer::analyze_session("test", &turns, &[]);
-        
-        let has_repeated = quality.issues.iter()
+
+        let has_repeated = quality
+            .issues
+            .iter()
             .any(|i| i.issue_type == QualityIssue::RepeatedQuestions);
-        
+
         assert!(has_repeated, "Should detect repeated questions");
     }
 
@@ -604,12 +643,14 @@ mod tests {
             create_test_turn("Test", true, vec![], 100, 5000),
             create_test_turn("Test", true, vec![], 100, 5000),
         ];
-        
+
         let quality = SessionQualityAnalyzer::analyze_session("test", &turns, &[]);
-        
-        let has_high_tokens = quality.issues.iter()
+
+        let has_high_tokens = quality
+            .issues
+            .iter()
             .any(|i| i.issue_type == QualityIssue::HighTokenUsage);
-        
+
         assert!(has_high_tokens, "Should detect high token usage");
     }
 
@@ -625,12 +666,12 @@ mod tests {
     #[test]
     fn test_manager_cache() {
         let manager = SessionQualityManager::new();
-        
+
         let turns = vec![create_test_turn("Test", true, vec![], 100, 100)];
-        
+
         let quality1 = manager.analyze_session("test", &turns, &[]);
         let quality2 = manager.get_cached("test").unwrap();
-        
+
         assert_eq!(quality1.session_id, quality2.session_id);
     }
 }

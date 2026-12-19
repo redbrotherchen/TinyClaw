@@ -1,1 +1,16 @@
 /target
+# build/test artifacts & backups
+*.bak
+*.bak.*
+*.log
+*.exit
+runtime.pid
+*.jpg
+admin_ui.png
+# fpk: keep the project template (scripts/config/icons), ignore built binaries & packages
+fpk/dist/
+fpk/_ref/
+fpk/_nonexistent*/
+fpk/project.bak*/
+fpk/project/app/server/tiny_claw
+fpk/project/tinyclaw.fpk

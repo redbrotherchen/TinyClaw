@@ -17,9 +17,7 @@ use std::time::Instant;
 #[allow(dead_code)]
 pub enum TurnAction {
     /// Agent was thinking/reasoning
-    Thinking {
-        duration_ms: u64,
-    },
+    Thinking { duration_ms: u64 },
     /// A tool was executed
     Tool {
         name: String,
@@ -29,10 +27,7 @@ pub enum TurnAction {
         duration_ms: u64,
     },
     /// Agent produced a text response
-    Response {
-        preview: String,
-        duration_ms: u64,
-    },
+    Response { preview: String, duration_ms: u64 },
 }
 
 /// A single entry in the turn log
@@ -52,7 +47,12 @@ impl TurnAction {
             TurnAction::Thinking { duration_ms } => {
                 format!("Thinking... ({}ms)", duration_ms)
             }
-            TurnAction::Tool { name, success, duration_ms, .. } => {
+            TurnAction::Tool {
+                name,
+                success,
+                duration_ms,
+                ..
+            } => {
                 let status = if *success { "✓" } else { "✗" };
                 format!("{} {} ({}ms)", status, name, duration_ms)
             }
@@ -207,9 +207,7 @@ impl TurnLog {
             .entries
             .iter()
             .filter_map(|e| match &e.action {
-                TurnAction::Tool { name, success, .. } if *success => {
-                    Some(name.clone())
-                }
+                TurnAction::Tool { name, success, .. } if *success => Some(name.clone()),
                 _ => None,
             })
             .collect();

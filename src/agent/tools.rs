@@ -1,16 +1,16 @@
 //! Advanced tools module
 
+use chrono::{DateTime, Local};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::Duration;
-use tokio::fs;
-use tokio::time::timeout;
-use tokio::time::sleep;
-use tracing::{debug, info};
-use chrono::{DateTime, Local};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+use tokio::fs;
+use tokio::time::sleep;
+use tokio::time::timeout;
+use tracing::{debug, info};
 
 /// Tool definition
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -293,7 +293,8 @@ impl ToolExecutor {
             "stat_file".to_string(),
             Tool {
                 name: "stat_file".to_string(),
-                description: "Get file or directory metadata (size, modified time, permissions)".to_string(),
+                description: "Get file or directory metadata (size, modified time, permissions)"
+                    .to_string(),
                 input_schema: serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -720,7 +721,11 @@ impl ToolExecutor {
 
     /// Execute a tool with retry for transient errors
     /// Returns the final result along with the number of retries performed
-    pub async fn execute_with_retry(&self, name: &str, input: serde_json::Value) -> (ToolResult, u32) {
+    pub async fn execute_with_retry(
+        &self,
+        name: &str,
+        input: serde_json::Value,
+    ) -> (ToolResult, u32) {
         let mut retries = 0u32;
         let max_retries = 3u32;
         let initial_delay_ms = 500u64;
@@ -735,7 +740,8 @@ impl ToolExecutor {
             }
 
             // Check if error is transient
-            let is_transient = result.error
+            let is_transient = result
+                .error
                 .as_ref()
                 .map(|e| Self::is_transient_error(e))
                 .unwrap_or(false);
@@ -775,7 +781,9 @@ impl ToolExecutor {
         let schema = tool.input_schema.get("properties")?.as_object()?;
 
         // Get required fields
-        let required = tool.input_schema.get("required")
+        let required = tool
+            .input_schema
+            .get("required")
             .and_then(|r| r.as_array())
             .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
             .unwrap_or_default();
@@ -785,7 +793,10 @@ impl ToolExecutor {
 
         for field in required {
             if !input_obj.contains_key(field) {
-                return Some(format!("Missing required field '{}' for tool '{}'", field, name));
+                return Some(format!(
+                    "Missing required field '{}' for tool '{}'",
+                    field, name
+                ));
             }
         }
 
@@ -848,7 +859,12 @@ impl ToolExecutor {
                 let close_pos = start + rel_end;
                 let var_name = &result[start + 2..close_pos];
                 let replacement = std::env::var(var_name).unwrap_or_default();
-                result = format!("{}{}{}", &result[..start], replacement, &result[close_pos + 1..]);
+                result = format!(
+                    "{}{}{}",
+                    &result[..start],
+                    replacement,
+                    &result[close_pos + 1..]
+                );
             } else {
                 break;
             }
@@ -858,10 +874,15 @@ impl ToolExecutor {
         let bytes = result.as_bytes();
         let mut output = String::new();
         while i < bytes.len() {
-            if bytes[i] == b'$' && i + 1 < bytes.len() && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'_') {
+            if bytes[i] == b'$'
+                && i + 1 < bytes.len()
+                && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'_')
+            {
                 let start = i + 1;
                 let mut end = start;
-                while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+                {
                     end += 1;
                 }
                 let var_name = std::str::from_utf8(&bytes[start..end]).unwrap_or("");
@@ -879,7 +900,12 @@ impl ToolExecutor {
     /// Set timeout_ms to None for no timeout, or Some(ms) for custom timeout
     /// Default timeout is 30 seconds if not specified
     #[allow(dead_code)]
-    pub async fn execute_with_timeout(&self, name: &str, input: serde_json::Value, timeout_ms: Option<u64>) -> ToolResult {
+    pub async fn execute_with_timeout(
+        &self,
+        name: &str,
+        input: serde_json::Value,
+        timeout_ms: Option<u64>,
+    ) -> ToolResult {
         if let Some(ms) = timeout_ms {
             let result = timeout(Duration::from_millis(ms), self.execute(name, input)).await;
             match result {
@@ -898,10 +924,7 @@ impl ToolExecutor {
 
     /// Execute the exec tool
     async fn execute_exec(&self, input: serde_json::Value) -> ToolResult {
-        let command = input
-            .get("command")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let command = input.get("command").and_then(|v| v.as_str()).unwrap_or("");
 
         if command.is_empty() {
             return ToolResult {
@@ -959,10 +982,7 @@ impl ToolExecutor {
 
     /// Execute the read_file tool
     async fn execute_read_file(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() {
             return ToolResult {
@@ -991,15 +1011,9 @@ impl ToolExecutor {
 
     /// Execute the write_file tool
     async fn execute_write_file(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
 
-        let content = input
-            .get("content")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let content = input.get("content").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() {
             return ToolResult {
@@ -1044,10 +1058,7 @@ impl ToolExecutor {
 
     /// Execute the list_dir tool
     async fn execute_list_dir(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or(".");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or(".");
 
         let path = Self::normalize_path(path);
         info!("Listing directory: {}", path);
@@ -1058,27 +1069,31 @@ impl ToolExecutor {
                 while let Some(entry) = entries.next_entry().await.unwrap_or(None) {
                     let file_name = entry.file_name().to_string_lossy().to_string();
                     let metadata = entry.metadata().await.ok();
-                    
-                    let file_type = metadata.as_ref().map(|m| {
-                        if m.is_dir() {
-                            "dir"
-                        } else if m.is_file() {
-                            "file"
-                        } else if m.is_symlink() {
-                            "symlink"
-                        } else {
-                            "unknown"
-                        }
-                    }).unwrap_or("unknown");
+
+                    let file_type = metadata
+                        .as_ref()
+                        .map(|m| {
+                            if m.is_dir() {
+                                "dir"
+                            } else if m.is_file() {
+                                "file"
+                            } else if m.is_symlink() {
+                                "symlink"
+                            } else {
+                                "unknown"
+                            }
+                        })
+                        .unwrap_or("unknown");
 
                     let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
-                    
-                    let modified = metadata.and_then(|m| {
-                        m.modified().ok()
-                    }).map(|t| {
-                        let datetime: DateTime<Local> = t.into();
-                        datetime.format("%Y-%m-%d %H:%M").to_string()
-                    }).unwrap_or_else(|| "-".to_string());
+
+                    let modified = metadata
+                        .and_then(|m| m.modified().ok())
+                        .map(|t| {
+                            let datetime: DateTime<Local> = t.into();
+                            datetime.format("%Y-%m-%d %H:%M").to_string()
+                        })
+                        .unwrap_or_else(|| "-".to_string());
 
                     // Format size
                     let size_str = if file_type == "dir" || size == 0 {
@@ -1089,7 +1104,7 @@ impl ToolExecutor {
 
                     results.push(format!("{:<40} {:>8}  {}", file_name, size_str, modified));
                 }
-                
+
                 if results.is_empty() {
                     return ToolResult {
                         success: true,
@@ -1097,7 +1112,7 @@ impl ToolExecutor {
                         error: None,
                     };
                 }
-                
+
                 // Sort: dirs first, then files, both alphabetically
                 results.sort_by(|a, b| {
                     let a_is_dir = a.contains("dir");
@@ -1108,7 +1123,7 @@ impl ToolExecutor {
                         a.cmp(b)
                     }
                 });
-                
+
                 ToolResult {
                     success: true,
                     output: results.join("\n"),
@@ -1125,10 +1140,7 @@ impl ToolExecutor {
 
     /// Execute the http_request tool
     async fn execute_http_request(&self, input: serde_json::Value) -> ToolResult {
-        let url = input
-            .get("url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let url = input.get("url").and_then(|v| v.as_str()).unwrap_or("");
 
         if url.is_empty() {
             return ToolResult {
@@ -1147,7 +1159,7 @@ impl ToolExecutor {
         info!("Making HTTP {} request to: {}", method, url);
 
         let client = reqwest::Client::new();
-        
+
         let request_builder = match method.as_str() {
             "GET" => client.get(url),
             "POST" => client.post(url),
@@ -1184,7 +1196,7 @@ impl ToolExecutor {
                 let status = response.status().as_u16();
                 let success = response.status().is_success();
                 let body = response.text().await.unwrap_or_default();
-                
+
                 ToolResult {
                     success,
                     output: format!("Status: {}\n\n{}", status, body),
@@ -1204,7 +1216,7 @@ impl ToolExecutor {
         let mut regex_str = String::from("^");
         let chars: Vec<char> = pattern.chars().collect();
         let mut i = 0;
-        
+
         while i < chars.len() {
             match chars[i] {
                 '*' => {
@@ -1233,17 +1245,13 @@ impl ToolExecutor {
             }
         }
         regex_str.push('$');
-        
-        regex::Regex::new(&regex_str)
-            .map_err(|e| format!("Invalid pattern: {}", e))
+
+        regex::Regex::new(&regex_str).map_err(|e| format!("Invalid pattern: {}", e))
     }
 
     /// Execute the glob tool
     async fn execute_glob(&self, input: serde_json::Value) -> ToolResult {
-        let pattern = input
-            .get("pattern")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let pattern = input.get("pattern").and_then(|v| v.as_str()).unwrap_or("");
 
         if pattern.is_empty() {
             return ToolResult {
@@ -1253,10 +1261,7 @@ impl ToolExecutor {
             };
         }
 
-        let root = input
-            .get("root")
-            .and_then(|v| v.as_str())
-            .unwrap_or(".");
+        let root = input.get("root").and_then(|v| v.as_str()).unwrap_or(".");
 
         info!("Glob pattern '{}' in root '{}'", pattern, root);
 
@@ -1283,7 +1288,8 @@ impl ToolExecutor {
             }
         } else {
             // Simple non-recursive case - use walkdir with max depth
-            let walker = walkdir::WalkDir::new(root).max_depth(if pattern.contains('*') { 10 } else { 1 });
+            let walker =
+                walkdir::WalkDir::new(root).max_depth(if pattern.contains('*') { 10 } else { 1 });
             let re: regex::Regex = match Self::pattern_to_regex(pattern) {
                 Ok(r) => r,
                 Err(e) => {
@@ -1294,7 +1300,7 @@ impl ToolExecutor {
                     }
                 }
             };
-            
+
             for entry in walker.into_iter().filter_map(|e| e.ok()) {
                 let file_name = entry.file_name().to_string_lossy();
                 if re.is_match(&file_name) {
@@ -1319,15 +1325,9 @@ impl ToolExecutor {
 
     /// Execute the grep tool
     async fn execute_grep(&self, input: serde_json::Value) -> ToolResult {
-        let pattern = input
-            .get("pattern")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let pattern = input.get("pattern").and_then(|v| v.as_str()).unwrap_or("");
 
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or(".");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or(".");
 
         if pattern.is_empty() {
             return ToolResult {
@@ -1352,7 +1352,10 @@ impl ToolExecutor {
             .and_then(|v| v.as_u64())
             .unwrap_or(100) as usize;
 
-        info!("Grep pattern '{}' in '{}' (case_sensitive={})", pattern, path, case_sensitive);
+        info!(
+            "Grep pattern '{}' in '{}' (case_sensitive={})",
+            pattern, path, case_sensitive
+        );
 
         let mut matches = Vec::new();
         let walker = walkdir::WalkDir::new(path)
@@ -1367,7 +1370,7 @@ impl ToolExecutor {
             }
 
             let file_path = entry.path();
-            
+
             // Skip binary files and very large files
             if let Ok(metadata) = entry.metadata() {
                 if metadata.len() > 1_000_000 {
@@ -1378,7 +1381,7 @@ impl ToolExecutor {
             // Try to read as text
             if let Ok(content) = tokio::fs::read_to_string(file_path).await {
                 let (search_content, actual_pattern): (&str, String);
-                
+
                 if case_sensitive {
                     actual_pattern = pattern.to_string();
                     search_content = &content;
@@ -1446,8 +1449,13 @@ impl ToolExecutor {
             .get("old_text")
             .and_then(|v: &serde_json::Value| v.as_str());
 
-        info!("sed_file: path='{}', line_number={:?}, old_text={:?}, new_text has {} chars",
-            path, line_number, old_text.as_ref().map(|s| &s[..s.len().min(50)]), new_text.len());
+        info!(
+            "sed_file: path='{}', line_number={:?}, old_text={:?}, new_text has {} chars",
+            path,
+            line_number,
+            old_text.as_ref().map(|s| &s[..s.len().min(50)]),
+            new_text.len()
+        );
 
         // Read the file
         let content = match fs::read_to_string(&path).await {
@@ -1468,7 +1476,11 @@ impl ToolExecutor {
                 return ToolResult {
                     success: false,
                     output: String::new(),
-                    error: Some(format!("Line number {} out of range (file has {} lines)", lineno, lines.len())),
+                    error: Some(format!(
+                        "Line number {} out of range (file has {} lines)",
+                        lineno,
+                        lines.len()
+                    )),
                 };
             }
             lines[lineno - 1] = new_text;
@@ -1483,7 +1495,10 @@ impl ToolExecutor {
                 return ToolResult {
                     success: false,
                     output: String::new(),
-                    error: Some(format!("Text '{}' not found in file", &needle[..needle.len().min(50)])),
+                    error: Some(format!(
+                        "Text '{}' not found in file",
+                        &needle[..needle.len().min(50)]
+                    )),
                 };
             }
         } else {
@@ -1570,10 +1585,7 @@ impl ToolExecutor {
 
     /// Execute the mkdir tool - create directories
     async fn execute_mkdir(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() {
             return ToolResult {
@@ -1622,10 +1634,7 @@ impl ToolExecutor {
 
     /// Execute the find tool - find files/directories by name pattern
     async fn execute_find(&self, input: serde_json::Value) -> ToolResult {
-        let name = input
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let name = input.get("name").and_then(|v| v.as_str()).unwrap_or("");
 
         if name.is_empty() {
             return ToolResult {
@@ -1635,28 +1644,23 @@ impl ToolExecutor {
             };
         }
 
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or(".");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or(".");
 
         let max_depth = input
             .get("max_depth")
             .and_then(|v| v.as_u64())
             .unwrap_or(10) as usize;
 
-        let type_filter = input
-            .get("type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("a");
+        let type_filter = input.get("type").and_then(|v| v.as_str()).unwrap_or("a");
 
         let path = Self::normalize_path(path);
-        info!("find: name='{}' in '{}' (max_depth={}, type={})", name, path, max_depth, type_filter);
+        info!(
+            "find: name='{}' in '{}' (max_depth={}, type={})",
+            name, path, max_depth, type_filter
+        );
 
         // Convert name pattern to regex (* -> .*, ? -> .)
-        let name_pattern = name
-            .replace('*', ".*")
-            .replace('?', ".");
+        let name_pattern = name.replace('*', ".*").replace('?', ".");
 
         let regex_match = format!("^{}$", name_pattern);
         let re = match regex::Regex::new(&regex_match) {
@@ -1708,10 +1712,7 @@ impl ToolExecutor {
 
     /// Execute the tail tool - read last N lines of a file
     async fn execute_tail(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() {
             return ToolResult {
@@ -1721,10 +1722,7 @@ impl ToolExecutor {
             };
         }
 
-        let num_lines = input
-            .get("lines")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(10) as usize;
+        let num_lines = input.get("lines").and_then(|v| v.as_u64()).unwrap_or(10) as usize;
 
         let path = Self::normalize_path(path);
         info!("tail: reading {} lines from '{}'", num_lines, path);
@@ -1758,10 +1756,7 @@ impl ToolExecutor {
 
     /// Execute the stat_file tool - get file/directory metadata
     async fn execute_stat_file(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() {
             return ToolResult {
@@ -1796,9 +1791,14 @@ impl ToolExecutor {
         };
 
         let size = metadata.len();
-        let size_str = if metadata.is_dir() { "-".to_string() } else { Self::format_size(size) };
+        let size_str = if metadata.is_dir() {
+            "-".to_string()
+        } else {
+            Self::format_size(size)
+        };
 
-        let modified: String = metadata.modified()
+        let modified: String = metadata
+            .modified()
             .ok()
             .map(|t| {
                 let datetime: DateTime<Local> = t.into();
@@ -1806,7 +1806,8 @@ impl ToolExecutor {
             })
             .unwrap_or_else(|| "unknown".to_string());
 
-        let created: String = metadata.created()
+        let created: String = metadata
+            .created()
             .ok()
             .map(|t| {
                 let datetime: DateTime<Local> = t.into();
@@ -1861,15 +1862,15 @@ impl ToolExecutor {
         let mut all_success = true;
 
         for (i, tool_call) in tools.iter().enumerate() {
-            let tool_name = tool_call
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let tool_input = tool_call.get("input").cloned().unwrap_or(serde_json::Value::Null);
+            let tool_name = tool_call.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let tool_input = tool_call
+                .get("input")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
 
             // Execute each tool inline (avoid recursion)
             let result = self.execute_single(tool_name, tool_input).await;
-            
+
             if !result.success {
                 all_success = false;
             }
@@ -1888,7 +1889,11 @@ impl ToolExecutor {
         ToolResult {
             success: all_success,
             output,
-            error: if all_success { None } else { Some("Some tools failed".to_string()) },
+            error: if all_success {
+                None
+            } else {
+                Some("Some tools failed".to_string())
+            },
         }
     }
 
@@ -1920,21 +1925,16 @@ impl ToolExecutor {
 
     /// Execute the env tool - get or set environment variables
     async fn execute_env(&self, input: serde_json::Value) -> ToolResult {
-        let name = input
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let name = input.get("name").and_then(|v| v.as_str()).unwrap_or("");
 
-        let value = input
-            .get("value")
-            .and_then(|v| v.as_str());
+        let value = input.get("value").and_then(|v| v.as_str());
 
         if name.is_empty() {
             // List all environment variables
             let env_vars: Vec<String> = std::env::vars()
                 .map(|(k, v)| format!("{}={}", k, v))
                 .collect();
-            
+
             return ToolResult {
                 success: true,
                 output: env_vars.join("\n"),
@@ -1978,14 +1978,8 @@ impl ToolExecutor {
 
     /// Execute the diff tool - compare two files
     async fn execute_diff(&self, input: serde_json::Value) -> ToolResult {
-        let path1 = input
-            .get("path1")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let path2 = input
-            .get("path2")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path1 = input.get("path1").and_then(|v| v.as_str()).unwrap_or("");
+        let path2 = input.get("path2").and_then(|v| v.as_str()).unwrap_or("");
 
         if path1.is_empty() || path2.is_empty() {
             return ToolResult {
@@ -2069,14 +2063,8 @@ impl ToolExecutor {
 
     /// Execute the cp tool - copy a file
     async fn execute_cp(&self, input: serde_json::Value) -> ToolResult {
-        let source = input
-            .get("source")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let dest = input
-            .get("dest")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let source = input.get("source").and_then(|v| v.as_str()).unwrap_or("");
+        let dest = input.get("dest").and_then(|v| v.as_str()).unwrap_or("");
 
         if source.is_empty() || dest.is_empty() {
             return ToolResult {
@@ -2117,14 +2105,8 @@ impl ToolExecutor {
 
     /// Execute the mv tool - move/rename a file
     async fn execute_mv(&self, input: serde_json::Value) -> ToolResult {
-        let source = input
-            .get("source")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let dest = input
-            .get("dest")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let source = input.get("source").and_then(|v| v.as_str()).unwrap_or("");
+        let dest = input.get("dest").and_then(|v| v.as_str()).unwrap_or("");
 
         if source.is_empty() || dest.is_empty() {
             return ToolResult {
@@ -2161,7 +2143,10 @@ impl ToolExecutor {
                     if tokio::fs::remove_file(&source).await.is_ok() {
                         return ToolResult {
                             success: true,
-                            output: format!("Moved {} to {} (copy+delete fallback, {} bytes)", source, dest, bytes),
+                            output: format!(
+                                "Moved {} to {} (copy+delete fallback, {} bytes)",
+                                source, dest, bytes
+                            ),
                             error: None,
                         };
                     }
@@ -2177,10 +2162,7 @@ impl ToolExecutor {
 
     /// Execute the rm tool - remove a file
     async fn execute_rm(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() {
             return ToolResult {
@@ -2231,10 +2213,7 @@ impl ToolExecutor {
 
     /// Execute the cat tool - read and concatenate multiple files
     async fn execute_cat(&self, input: serde_json::Value) -> ToolResult {
-        let paths_json = input
-            .get("paths")
-            .and_then(|v| v.as_array())
-            .cloned();
+        let paths_json = input.get("paths").and_then(|v| v.as_array()).cloned();
 
         let show_line_numbers = input
             .get("show_line_numbers")
@@ -2291,20 +2270,18 @@ impl ToolExecutor {
         ToolResult {
             success: !has_error,
             output: results.join("\n"),
-            error: if has_error { Some("Some files could not be read".to_string()) } else { None },
+            error: if has_error {
+                Some("Some files could not be read".to_string())
+            } else {
+                None
+            },
         }
     }
 
     /// Execute the tree tool - display directory tree
     async fn execute_tree(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or(".");
-        let depth = input
-            .get("depth")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(3) as usize;
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+        let depth = input.get("depth").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
         let show_hidden = input
             .get("show_hidden")
             .and_then(|v| v.as_bool())
@@ -2385,7 +2362,14 @@ impl ToolExecutor {
             }
         }
 
-        if let Err(e) = build_tree(std::path::Path::new(&path), "", 0, depth, show_hidden, &mut output) {
+        if let Err(e) = build_tree(
+            std::path::Path::new(&path),
+            "",
+            0,
+            depth,
+            show_hidden,
+            &mut output,
+        ) {
             return ToolResult {
                 success: false,
                 output: String::new(),
@@ -2402,14 +2386,8 @@ impl ToolExecutor {
 
     /// Execute the chmod tool - change file permissions
     async fn execute_chmod(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let mode_str = input
-            .get("mode")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let mode_str = input.get("mode").and_then(|v| v.as_str()).unwrap_or("");
 
         if path.is_empty() || mode_str.is_empty() {
             return ToolResult {
@@ -2438,9 +2416,15 @@ impl ToolExecutor {
                         let part = part.trim();
                         if part.len() >= 2 {
                             let op = part.chars().nth(0).unwrap();
-                            let mut perms = part[1..].chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+                            let mut perms = part[1..]
+                                .chars()
+                                .filter(|c| !c.is_ascii_digit())
+                                .collect::<String>();
                             // Handle +x, -x patterns
-                            if perms.is_empty() && part.len() >= 2 && part[1..].chars().all(|c| c == 'x' || c == 'r' || c == 'w') {
+                            if perms.is_empty()
+                                && part.len() >= 2
+                                && part[1..].chars().all(|c| c == 'x' || c == 'r' || c == 'w')
+                            {
                                 perms = part[1..].to_string();
                             }
                             for p in perms.chars() {
@@ -2509,11 +2493,7 @@ impl ToolExecutor {
 
     /// Execute the hash tool - compute file hash/checksum
     async fn execute_hash(&self, input: serde_json::Value) -> ToolResult {
-
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
         let algorithm = input
             .get("algorithm")
             .and_then(|v| v.as_str())
@@ -2564,19 +2544,19 @@ impl ToolExecutor {
 
         let hash_hex = match algorithm.to_lowercase().as_str() {
             "sha256" => {
-                use sha2::{Sha256, Digest};
+                use sha2::{Digest, Sha256};
                 let mut hasher = Sha256::new();
                 hasher.update(&content);
                 format!("{:x}", hasher.finalize())
             }
             "sha512" => {
-                use sha2::{Sha512, Digest};
+                use sha2::{Digest, Sha512};
                 let mut hasher = Sha512::new();
                 hasher.update(&content);
                 format!("{:x}", hasher.finalize())
             }
             "sha1" => {
-                use sha1::{Sha1, Digest};
+                use sha1::{Digest, Sha1};
                 let mut hasher = Sha1::new();
                 hasher.update(&content);
                 format!("{:x}", hasher.finalize())
@@ -2589,7 +2569,10 @@ impl ToolExecutor {
                 return ToolResult {
                     success: false,
                     output: String::new(),
-                    error: Some(format!("Unsupported algorithm: {}. Supported: sha256, sha512, sha1, md5", algorithm)),
+                    error: Some(format!(
+                        "Unsupported algorithm: {}. Supported: sha256, sha512, sha1, md5",
+                        algorithm
+                    )),
                 };
             }
         };
@@ -2603,30 +2586,20 @@ impl ToolExecutor {
 
     /// Execute the wc tool - count lines, words, characters
     async fn execute_wc(&self, input: serde_json::Value) -> ToolResult {
-        let path = input
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let show_bytes = input
-            .get("bytes")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        let path = input.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let show_bytes = input.get("bytes").and_then(|v| v.as_bool()).unwrap_or(true);
         let show_chars = input
             .get("chars")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let show_lines = input
-            .get("lines")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        let show_lines = input.get("lines").and_then(|v| v.as_bool()).unwrap_or(true);
         let show_words = input
             .get("words")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
         // If no specific flags, show all
-        let show_all = ![show_bytes, show_chars, show_lines, show_words]
-            .contains(&true);
+        let show_all = ![show_bytes, show_chars, show_lines, show_words].contains(&true);
 
         if path.is_empty() {
             return ToolResult {
@@ -2709,10 +2682,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_exec_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("exec", serde_json::json!({
-            "command": "echo hello"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "exec",
+                serde_json::json!({
+                    "command": "echo hello"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("hello"));
     }
@@ -2720,20 +2698,30 @@ mod tests {
     #[tokio::test]
     async fn test_execute_exec_failure() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("exec", serde_json::json!({
-            "command": "exit 1"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "exec",
+                serde_json::json!({
+                    "command": "exit 1"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_exec_empty_command() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("exec", serde_json::json!({
-            "command": ""
-        })).await;
-        
+        let result = executor
+            .execute(
+                "exec",
+                serde_json::json!({
+                    "command": ""
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -2741,10 +2729,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_read_file_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("read_file", serde_json::json!({
-            "path": "Cargo.toml"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "read_file",
+                serde_json::json!({
+                    "path": "Cargo.toml"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("[package]"));
     }
@@ -2752,10 +2745,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_read_file_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("read_file", serde_json::json!({
-            "path": "/nonexistent/file.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "read_file",
+                serde_json::json!({
+                    "path": "/nonexistent/file.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -2764,7 +2762,7 @@ mod tests {
     async fn test_execute_read_file_missing_path() {
         let executor = ToolExecutor::new();
         let result = executor.execute("read_file", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
     }
 
@@ -2772,13 +2770,18 @@ mod tests {
     async fn test_execute_write_file_success() {
         let executor = ToolExecutor::new();
         let test_path = "/tmp/tiny_claw_test.txt";
-        let result = executor.execute("write_file", serde_json::json!({
-            "path": test_path,
-            "content": "test content"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "write_file",
+                serde_json::json!({
+                    "path": test_path,
+                    "content": "test content"
+                }),
+            )
+            .await;
+
         assert!(result.success);
-        
+
         // Cleanup
         let _ = tokio::fs::remove_file(test_path).await;
     }
@@ -2786,20 +2789,30 @@ mod tests {
     #[tokio::test]
     async fn test_execute_write_file_missing_path() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("write_file", serde_json::json!({
-            "content": "test"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "write_file",
+                serde_json::json!({
+                    "content": "test"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_list_dir_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("list_dir", serde_json::json!({
-            "path": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "list_dir",
+                serde_json::json!({
+                    "path": "."
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(!result.output.is_empty());
     }
@@ -2808,15 +2821,17 @@ mod tests {
     async fn test_execute_list_dir_default_path() {
         let executor = ToolExecutor::new();
         let result = executor.execute("list_dir", serde_json::json!({})).await;
-        
+
         assert!(result.success);
     }
 
     #[tokio::test]
     async fn test_execute_http_request_missing_url() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("http_request", serde_json::json!({})).await;
-        
+        let result = executor
+            .execute("http_request", serde_json::json!({}))
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -2824,19 +2839,26 @@ mod tests {
     #[tokio::test]
     async fn test_execute_http_request_unsupported_method() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("http_request", serde_json::json!({
-            "url": "http://example.com",
-            "method": "INVALID"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "http_request",
+                serde_json::json!({
+                    "url": "http://example.com",
+                    "method": "INVALID"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_unknown_tool() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("unknown_tool", serde_json::json!({})).await;
-        
+        let result = executor
+            .execute("unknown_tool", serde_json::json!({}))
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -2848,7 +2870,7 @@ mod tests {
             output: "test output".to_string(),
             error: None,
         };
-        
+
         let json = serde_json::to_string(&result).unwrap();
         assert!(json.contains("success"));
         assert!(json.contains("test output"));
@@ -2861,7 +2883,7 @@ mod tests {
             output: String::new(),
             error: Some("error message".to_string()),
         };
-        
+
         let json = serde_json::to_string(&result).unwrap();
         assert!(json.contains("error"));
     }
@@ -2869,11 +2891,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_glob_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("glob", serde_json::json!({
-            "pattern": "**/*.toml",
-            "root": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "glob",
+                serde_json::json!({
+                    "pattern": "**/*.toml",
+                    "root": "."
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("Cargo.toml"));
     }
@@ -2881,11 +2908,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_glob_no_matches() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("glob", serde_json::json!({
-            "pattern": "**/*.nonexistent-extension-xyz",
-            "root": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "glob",
+                serde_json::json!({
+                    "pattern": "**/*.nonexistent-extension-xyz",
+                    "root": "."
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert_eq!(result.output, "(no matches)");
     }
@@ -2894,7 +2926,7 @@ mod tests {
     async fn test_execute_glob_missing_pattern() {
         let executor = ToolExecutor::new();
         let result = executor.execute("glob", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -2902,11 +2934,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_grep_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("grep", serde_json::json!({
-            "pattern": "package",
-            "path": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "grep",
+                serde_json::json!({
+                    "pattern": "package",
+                    "path": "."
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("package"));
     }
@@ -2915,11 +2952,16 @@ mod tests {
     async fn test_execute_grep_no_matches() {
         let executor = ToolExecutor::new();
         // Use a pattern that won't match itself - search a specific file
-        let result = executor.execute("grep", serde_json::json!({
-            "pattern": "__tiny_claw_nonexistent_unique_marker_12345__",
-            "path": "Cargo.toml"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "grep",
+                serde_json::json!({
+                    "pattern": "__tiny_claw_nonexistent_unique_marker_12345__",
+                    "path": "Cargo.toml"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert_eq!(result.output, "(no matches)");
     }
@@ -2927,10 +2969,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_grep_missing_pattern() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("grep", serde_json::json!({
-            "path": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "grep",
+                serde_json::json!({
+                    "path": "."
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -2938,12 +2985,17 @@ mod tests {
     #[tokio::test]
     async fn test_execute_grep_case_insensitive() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("grep", serde_json::json!({
-            "pattern": "PACKAGE",
-            "path": "Cargo.toml",
-            "case_sensitive": false
-        })).await;
-        
+        let result = executor
+            .execute(
+                "grep",
+                serde_json::json!({
+                    "pattern": "PACKAGE",
+                    "path": "Cargo.toml",
+                    "case_sensitive": false
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("package") || result.output.contains("PACKAGE"));
     }
@@ -2955,7 +3007,7 @@ mod tests {
         assert!(re.is_match("main.rs"));
         assert!(re.is_match("lib.rs"));
         assert!(!re.is_match("main.js"));
-        
+
         // Test glob with dots
         let re = ToolExecutor::pattern_to_regex("*.toml").unwrap();
         assert!(re.is_match("Cargo.toml"));
@@ -2967,22 +3019,29 @@ mod tests {
         let executor = ToolExecutor::new();
         // Create a temp file
         let temp_path = "/tmp/tinyclaw_test_sed.txt";
-        tokio::fs::write(temp_path, "line1\nline2\nline3\n").await.unwrap();
-        
-        let result = executor.execute("sed_file", serde_json::json!({
-            "path": temp_path,
-            "new_text": "replaced",
-            "line_number": 2
-        })).await;
-        
+        tokio::fs::write(temp_path, "line1\nline2\nline3\n")
+            .await
+            .unwrap();
+
+        let result = executor
+            .execute(
+                "sed_file",
+                serde_json::json!({
+                    "path": temp_path,
+                    "new_text": "replaced",
+                    "line_number": 2
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert_eq!(result.output, "File updated successfully");
-        
+
         // Verify the change
         let content = tokio::fs::read_to_string(temp_path).await.unwrap();
         let lines: Vec<&str> = content.lines().collect();
         assert_eq!(lines[1], "replaced");
-        
+
         // Cleanup
         tokio::fs::remove_file(temp_path).await.unwrap();
     }
@@ -2991,30 +3050,42 @@ mod tests {
     async fn test_execute_sed_file_by_old_text() {
         let executor = ToolExecutor::new();
         let temp_path = "/tmp/tinyclaw_test_sed2.txt";
-        tokio::fs::write(temp_path, "hello world\nfoo bar\n").await.unwrap();
-        
-        let result = executor.execute("sed_file", serde_json::json!({
-            "path": temp_path,
-            "old_text": "world",
-            "new_text": "universe"
-        })).await;
-        
+        tokio::fs::write(temp_path, "hello world\nfoo bar\n")
+            .await
+            .unwrap();
+
+        let result = executor
+            .execute(
+                "sed_file",
+                serde_json::json!({
+                    "path": temp_path,
+                    "old_text": "world",
+                    "new_text": "universe"
+                }),
+            )
+            .await;
+
         assert!(result.success);
-        
+
         let content = tokio::fs::read_to_string(temp_path).await.unwrap();
         assert!(content.contains("universe"));
         assert!(!content.contains("world"));
-        
+
         tokio::fs::remove_file(temp_path).await.unwrap();
     }
 
     #[tokio::test]
     async fn test_execute_sed_file_missing_path() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("sed_file", serde_json::json!({
-            "new_text": "something"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "sed_file",
+                serde_json::json!({
+                    "new_text": "something"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3022,10 +3093,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_which_rustc() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("which", serde_json::json!({
-            "command": "rustc"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "which",
+                serde_json::json!({
+                    "command": "rustc"
+                }),
+            )
+            .await;
+
         // rustc should be in PATH on this system
         assert!(result.success);
         assert!(!result.output.is_empty() && result.output != "(not found)");
@@ -3034,10 +3110,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_which_nonexistent() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("which", serde_json::json!({
-            "command": "__nonexistent_command_tinyclaw_xyz123__"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "which",
+                serde_json::json!({
+                    "command": "__nonexistent_command_tinyclaw_xyz123__"
+                }),
+            )
+            .await;
+
         // Tool returns success=false when not found (semantically correct)
         assert!(!result.success);
         assert!(result.error.is_some());
@@ -3047,7 +3128,7 @@ mod tests {
     async fn test_execute_which_missing_command() {
         let executor = ToolExecutor::new();
         let result = executor.execute("which", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3056,14 +3137,19 @@ mod tests {
     async fn test_execute_mkdir_success() {
         let executor = ToolExecutor::new();
         let test_path = "/tmp/tiny_claw_test_mkdir/subdir";
-        let result = executor.execute("mkdir", serde_json::json!({
-            "path": test_path,
-            "parents": true
-        })).await;
-        
+        let result = executor
+            .execute(
+                "mkdir",
+                serde_json::json!({
+                    "path": test_path,
+                    "parents": true
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("created"));
-        
+
         // Cleanup
         let _ = tokio::fs::remove_dir_all("/tmp/tiny_claw_test_mkdir").await;
     }
@@ -3072,7 +3158,7 @@ mod tests {
     async fn test_execute_mkdir_missing_path() {
         let executor = ToolExecutor::new();
         let result = executor.execute("mkdir", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3080,10 +3166,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_stat_file_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("stat_file", serde_json::json!({
-            "path": "Cargo.toml"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "stat_file",
+                serde_json::json!({
+                    "path": "Cargo.toml"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("Type:"));
         assert!(result.output.contains("Size:"));
@@ -3093,10 +3184,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_stat_file_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("stat_file", serde_json::json!({
-            "path": "/nonexistent/file_tinyclaw_xyz.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "stat_file",
+                serde_json::json!({
+                    "path": "/nonexistent/file_tinyclaw_xyz.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3105,7 +3201,7 @@ mod tests {
     async fn test_execute_stat_file_missing_path() {
         let executor = ToolExecutor::new();
         let result = executor.execute("stat_file", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3134,14 +3230,19 @@ mod tests {
         if let Some(home) = dirs::home_dir() {
             let test_file = home.join(".tiny_claw_test_file");
             tokio::fs::write(&test_file, "test content").await.unwrap();
-            
-            let result = executor.execute("read_file", serde_json::json!({
-                "path": format!("~/{}", test_file.file_name().unwrap().to_string_lossy())
-            })).await;
-            
+
+            let result = executor
+                .execute(
+                    "read_file",
+                    serde_json::json!({
+                        "path": format!("~/{}", test_file.file_name().unwrap().to_string_lossy())
+                    }),
+                )
+                .await;
+
             assert!(result.success);
             assert!(result.output.contains("test content"));
-            
+
             // Cleanup
             let _ = tokio::fs::remove_file(&test_file).await;
         }
@@ -3154,7 +3255,7 @@ mod tests {
         let result = ToolExecutor::expand_env_vars("prefix_${TINY_CLAW_TEST_VAR}_suffix");
         assert_eq!(result, "prefix_test_value_suffix");
         std::env::remove_var("TINY_CLAW_TEST_VAR");
-        
+
         // Test $VAR form
         std::env::set_var("TINY_CLAW_TEST_VAR2", "hello");
         let result = ToolExecutor::expand_env_vars("prefix$TINY_CLAW_TEST_VAR2");
@@ -3175,13 +3276,18 @@ mod tests {
     #[tokio::test]
     async fn test_execute_batch_execute_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("batch_execute", serde_json::json!({
-            "tools": [
-                {"name": "exec", "input": {"command": "echo hello"}},
-                {"name": "exec", "input": {"command": "echo world"}}
-            ]
-        })).await;
-        
+        let result = executor
+            .execute(
+                "batch_execute",
+                serde_json::json!({
+                    "tools": [
+                        {"name": "exec", "input": {"command": "echo hello"}},
+                        {"name": "exec", "input": {"command": "echo world"}}
+                    ]
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("hello"));
         assert!(result.output.contains("world"));
@@ -3190,20 +3296,30 @@ mod tests {
     #[tokio::test]
     async fn test_execute_batch_execute_empty() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("batch_execute", serde_json::json!({
-            "tools": []
-        })).await;
-        
+        let result = executor
+            .execute(
+                "batch_execute",
+                serde_json::json!({
+                    "tools": []
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_env_get() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("env", serde_json::json!({
-            "name": "PATH"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "env",
+                serde_json::json!({
+                    "name": "PATH"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(!result.output.is_empty());
     }
@@ -3212,7 +3328,7 @@ mod tests {
     async fn test_execute_env_list_all() {
         let executor = ToolExecutor::new();
         let result = executor.execute("env", serde_json::json!({})).await;
-        
+
         assert!(result.success);
         assert!(result.output.contains("="));
     }
@@ -3222,15 +3338,20 @@ mod tests {
         let executor = ToolExecutor::new();
         let path = "/tmp/tinyclaw_diff_test.txt";
         tokio::fs::write(path, "hello\nworld\n").await.unwrap();
-        
-        let result = executor.execute("diff", serde_json::json!({
-            "path1": path,
-            "path2": path
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "diff",
+                serde_json::json!({
+                    "path1": path,
+                    "path2": path
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("identical"));
-        
+
         tokio::fs::remove_file(path).await.unwrap();
     }
 
@@ -3241,16 +3362,21 @@ mod tests {
         let path2 = "/tmp/tinyclaw_diff2.txt";
         tokio::fs::write(path1, "hello\nworld\n").await.unwrap();
         tokio::fs::write(path2, "hello\nrust\n").await.unwrap();
-        
-        let result = executor.execute("diff", serde_json::json!({
-            "path1": path1,
-            "path2": path2
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "diff",
+                serde_json::json!({
+                    "path1": path1,
+                    "path2": path2
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("-"));
         assert!(result.output.contains("+"));
-        
+
         tokio::fs::remove_file(path1).await.unwrap();
         tokio::fs::remove_file(path2).await.unwrap();
     }
@@ -3258,11 +3384,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_diff_missing_path() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("diff", serde_json::json!({
-            "path1": "/nonexistent1.txt",
-            "path2": "/nonexistent2.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "diff",
+                serde_json::json!({
+                    "path1": "/nonexistent1.txt",
+                    "path2": "/nonexistent2.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
@@ -3271,18 +3402,23 @@ mod tests {
         let executor = ToolExecutor::new();
         let source = "/tmp/tinyclaw_cp_source.txt";
         let dest = "/tmp/tinyclaw_cp_dest.txt";
-        
+
         tokio::fs::write(source, "test content").await.unwrap();
-        
-        let result = executor.execute("cp", serde_json::json!({
-            "source": source,
-            "dest": dest
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "cp",
+                serde_json::json!({
+                    "source": source,
+                    "dest": dest
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("Copied"));
         assert!(tokio::fs::read_to_string(dest).await.unwrap() == "test content");
-        
+
         // Cleanup
         tokio::fs::remove_file(source).await.unwrap();
         tokio::fs::remove_file(dest).await.unwrap();
@@ -3291,21 +3427,31 @@ mod tests {
     #[tokio::test]
     async fn test_execute_cp_missing_source() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("cp", serde_json::json!({
-            "dest": "/tmp/dest.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "cp",
+                serde_json::json!({
+                    "dest": "/tmp/dest.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_cp_source_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("cp", serde_json::json!({
-            "source": "/nonexistent_file_tinyclaw.txt",
-            "dest": "/tmp/dest.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "cp",
+                serde_json::json!({
+                    "source": "/nonexistent_file_tinyclaw.txt",
+                    "dest": "/tmp/dest.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3315,19 +3461,24 @@ mod tests {
         let executor = ToolExecutor::new();
         let source = "/tmp/tinyclaw_mv_source.txt";
         let dest = "/tmp/tinyclaw_mv_dest.txt";
-        
+
         tokio::fs::write(source, "test content").await.unwrap();
-        
-        let result = executor.execute("mv", serde_json::json!({
-            "source": source,
-            "dest": dest
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "mv",
+                serde_json::json!({
+                    "source": source,
+                    "dest": dest
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("Moved"));
         assert!(!tokio::fs::metadata(source).await.is_ok()); // source gone
         assert!(tokio::fs::read_to_string(dest).await.unwrap() == "test content");
-        
+
         // Cleanup
         let _ = tokio::fs::remove_file(dest).await;
     }
@@ -3335,21 +3486,31 @@ mod tests {
     #[tokio::test]
     async fn test_execute_mv_missing_source() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("mv", serde_json::json!({
-            "dest": "/tmp/dest.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "mv",
+                serde_json::json!({
+                    "dest": "/tmp/dest.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_mv_source_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("mv", serde_json::json!({
-            "source": "/nonexistent_file_tinyclaw.txt",
-            "dest": "/tmp/dest.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "mv",
+                serde_json::json!({
+                    "source": "/nonexistent_file_tinyclaw.txt",
+                    "dest": "/tmp/dest.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3358,17 +3519,22 @@ mod tests {
     async fn test_execute_rm_success() {
         let executor = ToolExecutor::new();
         let path = "/tmp/tinyclaw_rm_test.txt";
-        
+
         tokio::fs::write(path, "test content").await.unwrap();
-        
-        let result = executor.execute("rm", serde_json::json!({
-            "path": path
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "rm",
+                serde_json::json!({
+                    "path": path
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("Removed"));
         assert!(!tokio::fs::metadata(path).await.is_ok()); // file gone
-        
+
         // No cleanup needed
     }
 
@@ -3376,17 +3542,22 @@ mod tests {
     async fn test_execute_rm_missing_path() {
         let executor = ToolExecutor::new();
         let result = executor.execute("rm", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
     }
 
     #[tokio::test]
     async fn test_execute_rm_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("rm", serde_json::json!({
-            "path": "/nonexistent_file_tinyclaw.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "rm",
+                serde_json::json!({
+                    "path": "/nonexistent_file_tinyclaw.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3395,18 +3566,23 @@ mod tests {
     async fn test_execute_cat_single_file() {
         let executor = ToolExecutor::new();
         let path = "/tmp/tinyclaw_cat_test.txt";
-        
+
         tokio::fs::write(path, "line1\nline2\nline3").await.unwrap();
-        
-        let result = executor.execute("cat", serde_json::json!({
-            "paths": [path]
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "cat",
+                serde_json::json!({
+                    "paths": [path]
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("line1"));
         assert!(result.output.contains("line2"));
         assert!(result.output.contains("line3"));
-        
+
         // Cleanup
         tokio::fs::remove_file(path).await.unwrap();
     }
@@ -3416,18 +3592,23 @@ mod tests {
         let executor = ToolExecutor::new();
         let path1 = "/tmp/tinyclaw_cat_test1.txt";
         let path2 = "/tmp/tinyclaw_cat_test2.txt";
-        
+
         tokio::fs::write(path1, "content1").await.unwrap();
         tokio::fs::write(path2, "content2").await.unwrap();
-        
-        let result = executor.execute("cat", serde_json::json!({
-            "paths": [path1, path2]
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "cat",
+                serde_json::json!({
+                    "paths": [path1, path2]
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("content1"));
         assert!(result.output.contains("content2"));
-        
+
         // Cleanup
         tokio::fs::remove_file(path1).await.unwrap();
         tokio::fs::remove_file(path2).await.unwrap();
@@ -3437,19 +3618,24 @@ mod tests {
     async fn test_execute_cat_with_line_numbers() {
         let executor = ToolExecutor::new();
         let path = "/tmp/tinyclaw_cat_linenum.txt";
-        
+
         tokio::fs::write(path, "line1\nline2\nline3").await.unwrap();
-        
-        let result = executor.execute("cat", serde_json::json!({
-            "paths": [path],
-            "show_line_numbers": true
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "cat",
+                serde_json::json!({
+                    "paths": [path],
+                    "show_line_numbers": true
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("1  line1"));
         assert!(result.output.contains("2  line2"));
         assert!(result.output.contains("3  line3"));
-        
+
         // Cleanup
         tokio::fs::remove_file(path).await.unwrap();
     }
@@ -3457,10 +3643,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_cat_missing_paths() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("cat", serde_json::json!({
-            "paths": []
-        })).await;
-        
+        let result = executor
+            .execute(
+                "cat",
+                serde_json::json!({
+                    "paths": []
+                }),
+            )
+            .await;
+
         assert!(!result.success);
     }
 
@@ -3469,17 +3660,22 @@ mod tests {
         let executor = ToolExecutor::new();
         let path1 = "/tmp/tinyclaw_cat_ok.txt";
         let path2 = "/tmp/nonexistent_tinyclaw.txt";
-        
+
         tokio::fs::write(path1, "ok content").await.unwrap();
-        
-        let result = executor.execute("cat", serde_json::json!({
-            "paths": [path1, path2]
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "cat",
+                serde_json::json!({
+                    "paths": [path1, path2]
+                }),
+            )
+            .await;
+
         // Should succeed overall but include error for missing file
         assert!(result.output.contains("ok content"));
         assert!(result.output.contains("Error"));
-        
+
         // Cleanup
         tokio::fs::remove_file(path1).await.unwrap();
     }
@@ -3487,11 +3683,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_find_by_name() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("find", serde_json::json!({
-            "name": "Cargo.toml",
-            "path": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "find",
+                serde_json::json!({
+                    "name": "Cargo.toml",
+                    "path": "."
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("Cargo.toml"));
     }
@@ -3499,11 +3700,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_find_with_wildcard() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("find", serde_json::json!({
-            "name": "*.rs",
-            "path": "src"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "find",
+                serde_json::json!({
+                    "name": "*.rs",
+                    "path": "src"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains(".rs") || result.output == "(no matches)");
     }
@@ -3511,11 +3717,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_find_no_matches() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("find", serde_json::json!({
-            "name": "__nonexistent_file_tinyclaw_xyz__",
-            "path": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "find",
+                serde_json::json!({
+                    "name": "__nonexistent_file_tinyclaw_xyz__",
+                    "path": "."
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert_eq!(result.output, "(no matches)");
     }
@@ -3523,10 +3734,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_find_missing_name() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("find", serde_json::json!({
-            "path": "."
-        })).await;
-        
+        let result = executor
+            .execute(
+                "find",
+                serde_json::json!({
+                    "path": "."
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3534,12 +3750,17 @@ mod tests {
     #[tokio::test]
     async fn test_execute_find_type_filter() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("find", serde_json::json!({
-            "name": "src",
-            "path": ".",
-            "type": "d"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "find",
+                serde_json::json!({
+                    "name": "src",
+                    "path": ".",
+                    "type": "d"
+                }),
+            )
+            .await;
+
         assert!(result.success);
         // Should find the src directory
         assert!(result.output.contains("src") || result.output == "(no matches)");
@@ -3549,18 +3770,25 @@ mod tests {
     async fn test_execute_tail_success() {
         let executor = ToolExecutor::new();
         let path = "/tmp/tinyclaw_tail_test.txt";
-        tokio::fs::write(path, "line1\nline2\nline3\nline4\nline5\n").await.unwrap();
-        
-        let result = executor.execute("tail", serde_json::json!({
-            "path": path,
-            "lines": 3
-        })).await;
-        
+        tokio::fs::write(path, "line1\nline2\nline3\nline4\nline5\n")
+            .await
+            .unwrap();
+
+        let result = executor
+            .execute(
+                "tail",
+                serde_json::json!({
+                    "path": path,
+                    "lines": 3
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("line3"));
         assert!(result.output.contains("line5"));
         assert!(!result.output.contains("line1"));
-        
+
         tokio::fs::remove_file(path).await.unwrap();
     }
 
@@ -3570,16 +3798,21 @@ mod tests {
         let path = "/tmp/tinyclaw_tail_test2.txt";
         let content: String = (1..=20).map(|i| format!("line{}\n", i)).collect();
         tokio::fs::write(path, content).await.unwrap();
-        
-        let result = executor.execute("tail", serde_json::json!({
-            "path": path
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "tail",
+                serde_json::json!({
+                    "path": path
+                }),
+            )
+            .await;
+
         assert!(result.success);
         // Default is 10 lines, so should get lines 11-20
         assert!(result.output.contains("line11"));
         assert!(result.output.contains("line20"));
-        
+
         tokio::fs::remove_file(path).await.unwrap();
     }
 
@@ -3588,15 +3821,20 @@ mod tests {
         let executor = ToolExecutor::new();
         let path = "/tmp/tinyclaw_tail_test3.txt";
         tokio::fs::write(path, "short\n").await.unwrap();
-        
-        let result = executor.execute("tail", serde_json::json!({
-            "path": path,
-            "lines": 100
-        })).await;
-        
+
+        let result = executor
+            .execute(
+                "tail",
+                serde_json::json!({
+                    "path": path,
+                    "lines": 100
+                }),
+            )
+            .await;
+
         assert!(result.success);
         assert!(result.output.contains("short"));
-        
+
         tokio::fs::remove_file(path).await.unwrap();
     }
 
@@ -3604,7 +3842,7 @@ mod tests {
     async fn test_execute_tail_missing_path() {
         let executor = ToolExecutor::new();
         let result = executor.execute("tail", serde_json::json!({})).await;
-        
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3612,10 +3850,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_tail_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("tail", serde_json::json!({
-            "path": "/nonexistent/file_tinyclaw.txt"
-        })).await;
-        
+        let result = executor
+            .execute(
+                "tail",
+                serde_json::json!({
+                    "path": "/nonexistent/file_tinyclaw.txt"
+                }),
+            )
+            .await;
+
         assert!(!result.success);
         assert!(result.error.is_some());
     }
@@ -3625,10 +3868,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_tree_success() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("tree", serde_json::json!({
-            "path": "/tmp",
-            "depth": 1
-        })).await;
+        let result = executor
+            .execute(
+                "tree",
+                serde_json::json!({
+                    "path": "/tmp",
+                    "depth": 1
+                }),
+            )
+            .await;
 
         assert!(result.success);
         assert!(result.output.contains("/tmp"));
@@ -3649,9 +3897,14 @@ mod tests {
         let path = "/tmp/tiny_claw_tree_file.txt";
         tokio::fs::write(path, "content").await.unwrap();
 
-        let result = executor.execute("tree", serde_json::json!({
-            "path": path
-        })).await;
+        let result = executor
+            .execute(
+                "tree",
+                serde_json::json!({
+                    "path": path
+                }),
+            )
+            .await;
 
         assert!(!result.success);
         assert!(result.error.is_some());
@@ -3662,11 +3915,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_tree_show_hidden() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("tree", serde_json::json!({
-            "path": "/tmp",
-            "depth": 1,
-            "show_hidden": true
-        })).await;
+        let result = executor
+            .execute(
+                "tree",
+                serde_json::json!({
+                    "path": "/tmp",
+                    "depth": 1,
+                    "show_hidden": true
+                }),
+            )
+            .await;
 
         assert!(result.success);
     }
@@ -3679,10 +3937,15 @@ mod tests {
         let path = "/tmp/tiny_claw_chmod_test.txt";
         tokio::fs::write(path, "content").await.unwrap();
 
-        let result = executor.execute("chmod", serde_json::json!({
-            "path": path,
-            "mode": "755"
-        })).await;
+        let result = executor
+            .execute(
+                "chmod",
+                serde_json::json!({
+                    "path": path,
+                    "mode": "755"
+                }),
+            )
+            .await;
 
         assert!(result.success);
         assert!(result.output.contains("755"));
@@ -3693,9 +3956,14 @@ mod tests {
     #[tokio::test]
     async fn test_execute_chmod_missing_args() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("chmod", serde_json::json!({
-            "path": "/tmp/test.txt"
-        })).await;
+        let result = executor
+            .execute(
+                "chmod",
+                serde_json::json!({
+                    "path": "/tmp/test.txt"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
     }
@@ -3703,10 +3971,15 @@ mod tests {
     #[tokio::test]
     async fn test_execute_chmod_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("chmod", serde_json::json!({
-            "path": "/tmp/nonexistent_tinyclaw_chmod.txt",
-            "mode": "755"
-        })).await;
+        let result = executor
+            .execute(
+                "chmod",
+                serde_json::json!({
+                    "path": "/tmp/nonexistent_tinyclaw_chmod.txt",
+                    "mode": "755"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
     }
@@ -3719,16 +3992,24 @@ mod tests {
         let path = format!("/tmp/tiny_claw_hash_test_{}.txt", uuid::Uuid::new_v4());
         tokio::fs::write(&path, "hello world").await.unwrap();
 
-        let result = executor.execute("hash", serde_json::json!({
-            "path": &path,
-            "algorithm": "sha256"
-        })).await;
+        let result = executor
+            .execute(
+                "hash",
+                serde_json::json!({
+                    "path": &path,
+                    "algorithm": "sha256"
+                }),
+            )
+            .await;
 
         assert!(result.success);
         // Verify the output contains a 64-char hex hash and the file path
         let hash_part = result.output.split_whitespace().next().unwrap_or("");
         assert_eq!(hash_part.len(), 64, "SHA256 should be 64 hex chars");
-        assert!(hash_part.chars().all(|c| c.is_ascii_hexdigit()), "Should be valid hex");
+        assert!(
+            hash_part.chars().all(|c| c.is_ascii_hexdigit()),
+            "Should be valid hex"
+        );
         assert!(result.output.contains(&path));
 
         tokio::fs::remove_file(&path).await.unwrap();
@@ -3740,9 +4021,14 @@ mod tests {
         let path = format!("/tmp/tiny_claw_hash_test_{}.txt", uuid::Uuid::new_v4());
         tokio::fs::write(&path, "test").await.unwrap();
 
-        let result = executor.execute("hash", serde_json::json!({
-            "path": &path
-        })).await;
+        let result = executor
+            .execute(
+                "hash",
+                serde_json::json!({
+                    "path": &path
+                }),
+            )
+            .await;
 
         assert!(result.success); // defaults to sha256
         tokio::fs::remove_file(&path).await.unwrap();
@@ -3754,10 +4040,15 @@ mod tests {
         let path = format!("/tmp/tiny_claw_hash_test_{}.txt", uuid::Uuid::new_v4());
         tokio::fs::write(&path, "test").await.unwrap();
 
-        let result = executor.execute("hash", serde_json::json!({
-            "path": &path,
-            "algorithm": "blake3"
-        })).await;
+        let result = executor
+            .execute(
+                "hash",
+                serde_json::json!({
+                    "path": &path,
+                    "algorithm": "blake3"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
         assert!(result.error.is_some());
@@ -3769,9 +4060,14 @@ mod tests {
     #[tokio::test]
     async fn test_execute_hash_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("hash", serde_json::json!({
-            "path": "/tmp/nonexistent_tinyclaw_hash.txt"
-        })).await;
+        let result = executor
+            .execute(
+                "hash",
+                serde_json::json!({
+                    "path": "/tmp/nonexistent_tinyclaw_hash.txt"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
     }
@@ -3779,9 +4075,14 @@ mod tests {
     #[tokio::test]
     async fn test_execute_hash_on_directory() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("hash", serde_json::json!({
-            "path": "/tmp"
-        })).await;
+        let result = executor
+            .execute(
+                "hash",
+                serde_json::json!({
+                    "path": "/tmp"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
     }
@@ -3792,11 +4093,18 @@ mod tests {
     async fn test_execute_wc_default() {
         let executor = ToolExecutor::new();
         let path = format!("/tmp/tiny_claw_wc_test_{}.txt", uuid::Uuid::new_v4());
-        tokio::fs::write(&path, "hello world\nsecond line\nthird line").await.unwrap();
+        tokio::fs::write(&path, "hello world\nsecond line\nthird line")
+            .await
+            .unwrap();
 
-        let result = executor.execute("wc", serde_json::json!({
-            "path": &path
-        })).await;
+        let result = executor
+            .execute(
+                "wc",
+                serde_json::json!({
+                    "path": &path
+                }),
+            )
+            .await;
 
         assert!(result.success);
         assert!(result.output.contains("3")); // 3 lines
@@ -3809,13 +4117,20 @@ mod tests {
     async fn test_execute_wc_specific_flags() {
         let executor = ToolExecutor::new();
         let path = format!("/tmp/tiny_claw_wc_test_{}.txt", uuid::Uuid::new_v4());
-        tokio::fs::write(&path, "hello world\nsecond line").await.unwrap();
+        tokio::fs::write(&path, "hello world\nsecond line")
+            .await
+            .unwrap();
 
-        let result = executor.execute("wc", serde_json::json!({
-            "path": &path,
-            "lines": true,
-            "words": true
-        })).await;
+        let result = executor
+            .execute(
+                "wc",
+                serde_json::json!({
+                    "path": &path,
+                    "lines": true,
+                    "words": true
+                }),
+            )
+            .await;
 
         // When specific flags are set (not using defaults), show_all becomes false
         // show_bytes defaults to true, so it will also be shown
@@ -3823,7 +4138,7 @@ mod tests {
         assert!(result.success, "wc failed: {:?}", result.error);
         // Contains line count
         assert!(result.output.contains("2"));
-        // Contains word count  
+        // Contains word count
         assert!(result.output.contains("4"));
 
         tokio::fs::remove_file(&path).await.unwrap();
@@ -3840,9 +4155,14 @@ mod tests {
     #[tokio::test]
     async fn test_execute_wc_not_found() {
         let executor = ToolExecutor::new();
-        let result = executor.execute("wc", serde_json::json!({
-            "path": "/tmp/nonexistent_tinyclaw_wc.txt"
-        })).await;
+        let result = executor
+            .execute(
+                "wc",
+                serde_json::json!({
+                    "path": "/tmp/nonexistent_tinyclaw_wc.txt"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
     }
@@ -3854,10 +4174,16 @@ mod tests {
         assert!(ToolExecutor::is_transient_error("Connection refused"));
         assert!(ToolExecutor::is_transient_error("connection reset by peer"));
         assert!(ToolExecutor::is_transient_error("Connection timeout"));
-        assert!(ToolExecutor::is_transient_error("Network error: unreachable"));
-        assert!(ToolExecutor::is_transient_error("name or service not known"));
+        assert!(ToolExecutor::is_transient_error(
+            "Network error: unreachable"
+        ));
+        assert!(ToolExecutor::is_transient_error(
+            "name or service not known"
+        ));
         assert!(ToolExecutor::is_transient_error("no route to host"));
-        assert!(ToolExecutor::is_transient_error("Temporary failure in DNS resolution"));
+        assert!(ToolExecutor::is_transient_error(
+            "Temporary failure in DNS resolution"
+        ));
     }
 
     #[test]
@@ -3879,7 +4205,9 @@ mod tests {
     fn test_is_not_transient_error() {
         // Non-transient errors should return false
         assert!(!ToolExecutor::is_transient_error("Permission denied"));
-        assert!(!ToolExecutor::is_transient_error("No such file or directory"));
+        assert!(!ToolExecutor::is_transient_error(
+            "No such file or directory"
+        ));
         assert!(!ToolExecutor::is_transient_error("Invalid argument"));
         assert!(!ToolExecutor::is_transient_error("Syntax error"));
         assert!(!ToolExecutor::is_transient_error("Out of memory"));
@@ -3891,9 +4219,14 @@ mod tests {
         let path = format!("/tmp/tiny_claw_retry_test_{}.txt", uuid::Uuid::new_v4());
         tokio::fs::write(&path, "test content").await.unwrap();
 
-        let (result, retries) = executor.execute_with_retry("read_file", serde_json::json!({
-            "path": &path
-        })).await;
+        let (result, retries) = executor
+            .execute_with_retry(
+                "read_file",
+                serde_json::json!({
+                    "path": &path
+                }),
+            )
+            .await;
 
         assert!(result.success);
         assert_eq!(retries, 0); // No retries needed
@@ -3904,11 +4237,16 @@ mod tests {
     #[tokio::test]
     async fn test_execute_with_retry_non_transient_error() {
         let executor = ToolExecutor::new();
-        
+
         // Non-existent file should fail without retries (not a transient error)
-        let (result, retries) = executor.execute_with_retry("read_file", serde_json::json!({
-            "path": "/tmp/nonexistent_tinyclaw_retry_test.txt"
-        })).await;
+        let (result, retries) = executor
+            .execute_with_retry(
+                "read_file",
+                serde_json::json!({
+                    "path": "/tmp/nonexistent_tinyclaw_retry_test.txt"
+                }),
+            )
+            .await;
 
         assert!(!result.success);
         assert_eq!(retries, 0); // No retries for non-transient errors

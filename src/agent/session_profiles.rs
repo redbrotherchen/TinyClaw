@@ -175,7 +175,9 @@ impl SessionProfileManager {
     /// Get a profile by session ID
     pub fn get(&self, session_id: &str) -> Option<Arc<RwLock<SessionProfile>>> {
         let profiles = self.profiles.read();
-        profiles.get(session_id).map(|p| Arc::new(RwLock::new(p.clone())))
+        profiles
+            .get(session_id)
+            .map(|p| Arc::new(RwLock::new(p.clone())))
     }
 
     /// Update a profile
@@ -237,10 +239,7 @@ impl SessionProfileManager {
     /// Get all unique tags across all profiles
     pub fn all_tags(&self) -> Vec<String> {
         let profiles = self.profiles.read();
-        let mut tags: Vec<String> = profiles
-            .values()
-            .flat_map(|p| p.tags.clone())
-            .collect();
+        let mut tags: Vec<String> = profiles.values().flat_map(|p| p.tags.clone()).collect();
         tags.sort();
         tags.dedup();
         tags

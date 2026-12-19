@@ -80,7 +80,9 @@ impl ConfigWatcher {
         if watch_path.exists() {
             if let Ok(metadata) = std::fs::metadata(&watch_path) {
                 if let Ok(modified) = metadata.modified() {
-                    last_modified_map.write().insert(watch_path.clone(), modified);
+                    last_modified_map
+                        .write()
+                        .insert(watch_path.clone(), modified);
                 }
             }
         }
@@ -144,12 +146,16 @@ impl ConfigWatcher {
         }
 
         if config.retry.initial_delay_ms > config.retry.max_delay_ms {
-            return Err(Error::Config("Initial delay cannot exceed max delay".into()));
+            return Err(Error::Config(
+                "Initial delay cannot exceed max delay".into(),
+            ));
         }
 
         // Validate hot reload settings
         if config.hot_reload.poll_interval_ms < 1000 {
-            return Err(Error::Config("Poll interval must be at least 1000ms".into()));
+            return Err(Error::Config(
+                "Poll interval must be at least 1000ms".into(),
+            ));
         }
 
         Ok(())
@@ -169,11 +175,9 @@ impl ConfigWatcher {
         }
 
         // Get file metadata
-        let metadata = std::fs::metadata(watch_path)
-            .map_err(Error::Io)?;
+        let metadata = std::fs::metadata(watch_path).map_err(Error::Io)?;
 
-        let modified = metadata.modified()
-            .map_err(Error::Io)?;
+        let modified = metadata.modified().map_err(Error::Io)?;
 
         // Check if file was modified since last load
         let needs_reload = {
@@ -183,7 +187,9 @@ impl ConfigWatcher {
                 None => {
                     // First check - just record and return
                     drop(map);
-                    last_modified_map.write().insert(watch_path.clone(), modified);
+                    last_modified_map
+                        .write()
+                        .insert(watch_path.clone(), modified);
                     return Ok(());
                 }
             }
@@ -224,7 +230,9 @@ impl ConfigWatcher {
             *config.write() = new_config.clone();
 
             // Record new modification time
-            last_modified_map.write().insert(watch_path.clone(), modified);
+            last_modified_map
+                .write()
+                .insert(watch_path.clone(), modified);
 
             info!("Config reloaded successfully");
 
@@ -255,7 +263,9 @@ impl ConfigWatcher {
         // Update last modified
         if let Ok(metadata) = std::fs::metadata(&self.watch_path) {
             if let Ok(modified) = metadata.modified() {
-                self.last_modified_map.write().insert(self.watch_path.clone(), modified);
+                self.last_modified_map
+                    .write()
+                    .insert(self.watch_path.clone(), modified);
             }
         }
 

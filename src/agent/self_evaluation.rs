@@ -4,10 +4,10 @@
 //! Evaluates multiple dimensions: task success, tool selection, efficiency, and response quality.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use parking_lot::RwLock;
 use uuid::Uuid;
 
 use super::turn_history::TurnRecord;
@@ -152,7 +152,8 @@ impl SelfEvaluationEngine {
         let mut suggestions = Vec::new();
 
         // 1. Task Success Score
-        let task_score = Self::evaluate_task_success(turn, &mut strengths, &mut weaknesses, &mut suggestions);
+        let task_score =
+            Self::evaluate_task_success(turn, &mut strengths, &mut weaknesses, &mut suggestions);
         dimension_scores.push(DimensionScore {
             dimension: EvaluationDimension::TaskSuccess,
             score: task_score,
@@ -164,7 +165,8 @@ impl SelfEvaluationEngine {
         });
 
         // 2. Tool Selection Score
-        let tool_score = Self::evaluate_tool_selection(turn, &mut strengths, &mut weaknesses, &mut suggestions);
+        let tool_score =
+            Self::evaluate_tool_selection(turn, &mut strengths, &mut weaknesses, &mut suggestions);
         dimension_scores.push(DimensionScore {
             dimension: EvaluationDimension::ToolSelection,
             score: tool_score,
@@ -172,7 +174,8 @@ impl SelfEvaluationEngine {
         });
 
         // 3. Efficiency Score
-        let efficiency_score = Self::evaluate_efficiency(turn, &mut strengths, &mut weaknesses, &mut suggestions);
+        let efficiency_score =
+            Self::evaluate_efficiency(turn, &mut strengths, &mut weaknesses, &mut suggestions);
         dimension_scores.push(DimensionScore {
             dimension: EvaluationDimension::Efficiency,
             score: efficiency_score,
@@ -180,7 +183,12 @@ impl SelfEvaluationEngine {
         });
 
         // 4. Response Quality Score
-        let response_score = Self::evaluate_response_quality(turn, &mut strengths, &mut weaknesses, &mut suggestions);
+        let response_score = Self::evaluate_response_quality(
+            turn,
+            &mut strengths,
+            &mut weaknesses,
+            &mut suggestions,
+        );
         dimension_scores.push(DimensionScore {
             dimension: EvaluationDimension::ResponseQuality,
             score: response_score,
@@ -250,11 +258,14 @@ impl SelfEvaluationEngine {
         if successful_tools == 0 && tool_count > 0 {
             score = 0.2;
             weaknesses.push("All tool executions failed".to_string());
-            suggestions.push("Review tool usage strategy - consider different tools or approaches".to_string());
+            suggestions.push(
+                "Review tool usage strategy - consider different tools or approaches".to_string(),
+            );
         } else if successful_tools < tool_count {
             let failed = tool_count - successful_tools;
             weaknesses.push(format!("{} tool(s) failed", failed));
-            suggestions.push("Investigate failed tool executions and improve error handling".to_string());
+            suggestions
+                .push("Investigate failed tool executions and improve error handling".to_string());
         }
 
         score
@@ -286,7 +297,8 @@ impl SelfEvaluationEngine {
             0.5
         } else {
             weaknesses.push(format!("Slow response: {}ms", duration));
-            suggestions.push("Consider optimizing tool usage or breaking down complex tasks".to_string());
+            suggestions
+                .push("Consider optimizing tool usage or breaking down complex tasks".to_string());
             0.2
         };
 
@@ -361,7 +373,8 @@ impl SelfEvaluationEngine {
             }
         } else {
             // Had tools - score based on success
-            let success_rate = turn.tools.iter().filter(|t| t.success).count() as f64 / turn.tools.len() as f64;
+            let success_rate =
+                turn.tools.iter().filter(|t| t.success).count() as f64 / turn.tools.len() as f64;
             success_rate
         };
 
@@ -388,7 +401,10 @@ impl SelfEvaluationEngine {
             "No tools used (simple query)".to_string()
         } else {
             let tool_names: Vec<_> = turn.tools.iter().map(|t| t.name.as_str()).collect();
-            let unique_tools = tool_names.iter().collect::<std::collections::HashSet<_>>().len();
+            let unique_tools = tool_names
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len();
             let successful = turn.tools.iter().filter(|t| t.success).count();
             format!(
                 "{} tool(s), {} unique, {} successful",
@@ -402,15 +418,15 @@ impl SelfEvaluationEngine {
     /// Get reason string for efficiency score
     fn efficiency_reason(turn: &TurnRecord, _score: f64) -> String {
         let mut parts = Vec::new();
-        
+
         if turn.duration_ms > 0 {
             parts.push(format!("{}ms", turn.duration_ms));
         }
-        
+
         if let Some(ref usage) = turn.token_usage {
             parts.push(format!("{} tokens", usage.total_tokens));
         }
-        
+
         if parts.is_empty() {
             "No metrics available".to_string()
         } else {
@@ -436,7 +452,10 @@ impl SelfEvaluationEngine {
             (EvaluationDimension::ToolSelection, 0.25),
             (EvaluationDimension::Efficiency, 0.20),
             (EvaluationDimension::ResponseQuality, 0.20),
-        ].iter().cloned().collect();
+        ]
+        .iter()
+        .cloned()
+        .collect();
 
         let mut weighted_sum = 0.0;
         let mut total_weight = 0.0;
@@ -477,12 +496,12 @@ impl SelfEvaluationManager {
     pub fn with_persistence(persist_dir: PathBuf) -> Self {
         let mut manager = Self::new();
         manager.persist_dir = Some(persist_dir.clone());
-        
+
         // Ensure directory exists
         if let Err(e) = std::fs::create_dir_all(&persist_dir) {
             tracing::warn!("Failed to create self-evaluation persistence dir: {}", e);
         }
-        
+
         // Load existing evaluations
         manager.load();
         manager
@@ -492,12 +511,12 @@ impl SelfEvaluationManager {
     pub fn record(&self, evaluation: SelfEvaluation) {
         let mut evaluations = self.evaluations.write();
         evaluations.push(evaluation);
-        
+
         // Keep only last 1000 evaluations to prevent memory bloat
         if evaluations.len() > 1000 {
             evaluations.drain(0..100);
         }
-        
+
         drop(evaluations);
         self.persist();
     }
@@ -538,20 +557,20 @@ impl SelfEvaluationManager {
     /// Get evaluation statistics
     pub fn get_stats(&self) -> SelfEvaluationStats {
         let evaluations = self.evaluations.read();
-        
+
         if evaluations.is_empty() {
             return SelfEvaluationStats::default();
         }
-        
+
         let total = evaluations.len() as f64;
-        
+
         // Calculate average overall score
         let avg_overall: f64 = evaluations.iter().map(|e| e.overall_score).sum::<f64>() / total;
-        
+
         // Calculate average per dimension
         let mut dim_sums: HashMap<String, f64> = HashMap::new();
         let mut dim_counts: HashMap<String, u64> = HashMap::new();
-        
+
         for eval in evaluations.iter() {
             for ds in &eval.dimension_scores {
                 let name = ds.dimension.display_name().to_string();
@@ -559,7 +578,7 @@ impl SelfEvaluationManager {
                 *dim_counts.entry(name).or_insert(0) += 1;
             }
         }
-        
+
         let avg_dimension_scores: HashMap<String, f64> = dim_sums
             .into_iter()
             .map(|(k, v)| {
@@ -567,7 +586,7 @@ impl SelfEvaluationManager {
                 (k, (v / count * 100.0).round() / 100.0)
             })
             .collect();
-        
+
         // Score distribution
         let mut distribution: HashMap<String, u64> = HashMap::new();
         for eval in evaluations.iter() {
@@ -584,11 +603,11 @@ impl SelfEvaluationManager {
             };
             *distribution.entry(bucket.to_string()).or_insert(0) += 1;
         }
-        
+
         // Common strengths/weaknesses (top 5)
         let mut strength_counts: HashMap<String, u64> = HashMap::new();
         let mut weakness_counts: HashMap<String, u64> = HashMap::new();
-        
+
         for eval in evaluations.iter() {
             for s in &eval.strengths {
                 *strength_counts.entry(s.clone()).or_insert(0) += 1;
@@ -597,21 +616,29 @@ impl SelfEvaluationManager {
                 *weakness_counts.entry(w.clone()).or_insert(0) += 1;
             }
         }
-        
+
         let mut common_strengths: Vec<_> = strength_counts.into_iter().collect();
         common_strengths.sort_by(|a, b| b.1.cmp(&a.1));
-        let common_strengths: Vec<String> = common_strengths.into_iter().take(5).map(|(s, _)| s).collect();
-        
+        let common_strengths: Vec<String> = common_strengths
+            .into_iter()
+            .take(5)
+            .map(|(s, _)| s)
+            .collect();
+
         let mut common_weaknesses: Vec<_> = weakness_counts.into_iter().collect();
         common_weaknesses.sort_by(|a, b| b.1.cmp(&a.1));
-        let common_weaknesses: Vec<String> = common_weaknesses.into_iter().take(5).map(|(w, _)| w).collect();
-        
+        let common_weaknesses: Vec<String> = common_weaknesses
+            .into_iter()
+            .take(5)
+            .map(|(w, _)| w)
+            .collect();
+
         // Evaluations by session
         let mut by_session: HashMap<String, u64> = HashMap::new();
         for eval in evaluations.iter() {
             *by_session.entry(eval.session_id.clone()).or_insert(0) += 1;
         }
-        
+
         SelfEvaluationStats {
             total_evaluations: evaluations.len() as u64,
             avg_overall_score: (avg_overall * 100.0).round() / 100.0,
@@ -628,8 +655,8 @@ impl SelfEvaluationManager {
         if let Some(ref dir) = self.persist_dir {
             let path = dir.join("evaluations.json");
             let evaluations = self.evaluations.read();
-            if let Err(e) = serde_json::to_string_pretty(&*evaluations)
-                .map(|json| std::fs::write(&path, json))
+            if let Err(e) =
+                serde_json::to_string_pretty(&*evaluations).map(|json| std::fs::write(&path, json))
             {
                 tracing::warn!("Failed to persist self-evaluations: {}", e);
             }
@@ -644,7 +671,10 @@ impl SelfEvaluationManager {
                 if let Ok(json) = std::fs::read_to_string(&path) {
                     if let Ok(evaluations) = serde_json::from_str::<Vec<SelfEvaluation>>(&json) {
                         *self.evaluations.write() = evaluations;
-                        tracing::info!("Loaded {} self-evaluations from disk", self.evaluations.read().len());
+                        tracing::info!(
+                            "Loaded {} self-evaluations from disk",
+                            self.evaluations.read().len()
+                        );
                     }
                 }
             }
@@ -656,26 +686,22 @@ impl SelfEvaluationManager {
     /// to help it improve its behavior in future turns
     pub fn generate_self_awareness_prompt(&self, session_id: &str) -> String {
         let evaluations = self.evaluations.read();
-        
+
         // Get evaluations for this session
         let session_evals: Vec<&SelfEvaluation> = evaluations
             .iter()
             .filter(|e| e.session_id == session_id)
             .collect();
-        
+
         // Get recent evaluations (last 10 across all sessions)
-        let recent_evals: Vec<&SelfEvaluation> = evaluations
-            .iter()
-            .rev()
-            .take(10)
-            .collect();
-        
+        let recent_evals: Vec<&SelfEvaluation> = evaluations.iter().rev().take(10).collect();
+
         if session_evals.is_empty() && recent_evals.is_empty() {
             return String::new();
         }
-        
+
         let mut parts: Vec<String> = Vec::new();
-        
+
         // Session-specific insights
         if !session_evals.is_empty() {
             let session_part = self.analyze_session_patterns(&session_evals);
@@ -683,7 +709,7 @@ impl SelfEvaluationManager {
                 parts.push(session_part);
             }
         }
-        
+
         // Global patterns from recent evaluations
         if recent_evals.len() >= 3 {
             let global_part = self.analyze_global_patterns(&recent_evals);
@@ -691,39 +717,41 @@ impl SelfEvaluationManager {
                 parts.push(global_part);
             }
         }
-        
+
         if parts.is_empty() {
             String::new()
         } else {
             format!("## Self-Awareness\n\n{}\n", parts.join("\n\n"))
         }
     }
-    
+
     /// Analyze patterns in session-specific evaluations
     fn analyze_session_patterns(&self, evals: &[&SelfEvaluation]) -> String {
         if evals.is_empty() {
             return String::new();
         }
-        
+
         let mut suggestions: Vec<String> = Vec::new();
-        
+
         // Calculate average scores per dimension
         let mut dim_totals: HashMap<String, (f64, usize)> = HashMap::new();
         for eval in evals {
             for dim in &eval.dimension_scores {
-                let entry = dim_totals.entry(dim.dimension.display_name().to_string()).or_insert((0.0, 0));
+                let entry = dim_totals
+                    .entry(dim.dimension.display_name().to_string())
+                    .or_insert((0.0, 0));
                 entry.0 += dim.score;
                 entry.1 += 1;
             }
         }
-        
+
         // Find weakest dimensions (needs improvement)
         let mut dim_averages: Vec<(String, f64)> = dim_totals
             .into_iter()
             .map(|(name, (sum, count))| (name, sum / count as f64))
             .collect();
         dim_averages.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        
+
         // Suggest improvements for weak dimensions
         for (dim_name, avg_score) in dim_averages.iter().take(2) {
             if *avg_score < 0.7 {
@@ -734,10 +762,15 @@ impl SelfEvaluationManager {
                     "Response Quality" => "Provide more complete and well-structured responses. Ensure clarity.".to_string(),
                     _ => format!("Work on improving your {}", dim_name),
                 };
-                suggestions.push(format!("- **{}** ({}%): {}", dim_name, (*avg_score * 100.0) as i32, advice));
+                suggestions.push(format!(
+                    "- **{}** ({}%): {}",
+                    dim_name,
+                    (*avg_score * 100.0) as i32,
+                    advice
+                ));
             }
         }
-        
+
         // Find strongest dimensions (leverage these)
         let strong_dims: Vec<(String, f64)> = dim_averages
             .iter()
@@ -746,29 +779,35 @@ impl SelfEvaluationManager {
             .filter(|(_, avg)| *avg >= 0.7)
             .cloned()
             .collect();
-        
+
         if !strong_dims.is_empty() {
-            suggestions.push(format!("Your strengths in this session: {}",
-                strong_dims.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>().join(", ")));
+            suggestions.push(format!(
+                "Your strengths in this session: {}",
+                strong_dims
+                    .iter()
+                    .map(|(n, _)| n.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
         }
-        
+
         if suggestions.is_empty() {
             String::new()
         } else {
             format!("### This Session\n\n{}\n", suggestions.join("\n"))
         }
     }
-    
+
     /// Analyze patterns across recent global evaluations
     fn analyze_global_patterns(&self, evals: &[&SelfEvaluation]) -> String {
         if evals.len() < 3 {
             return String::new();
         }
-        
+
         // Count common strengths and weaknesses
         let mut strength_counts: HashMap<String, usize> = HashMap::new();
         let mut weakness_counts: HashMap<String, usize> = HashMap::new();
-        
+
         for eval in evals {
             for s in &eval.strengths {
                 *strength_counts.entry(s.clone()).or_insert(0) += 1;
@@ -777,45 +816,65 @@ impl SelfEvaluationManager {
                 *weakness_counts.entry(w.clone()).or_insert(0) += 1;
             }
         }
-        
+
         let mut advice: Vec<String> = Vec::new();
-        
+
         // Common weaknesses to avoid (appearing in at least 2 evaluations)
         let critical_weaknesses: Vec<String> = weakness_counts
             .iter()
             .filter(|(_, count)| **count >= 2)
             .map(|(w, _)| w.clone())
             .collect();
-        
+
         if !critical_weaknesses.is_empty() {
-            advice.push(format!("Persistent weaknesses to address: {}", critical_weaknesses.join(", ")));
+            advice.push(format!(
+                "Persistent weaknesses to address: {}",
+                critical_weaknesses.join(", ")
+            ));
         }
-        
+
         // Common strengths to leverage (appearing in at least 2 evaluations)
         let key_strengths: Vec<String> = strength_counts
             .iter()
             .filter(|(_, count)| **count >= 2)
             .map(|(s, _)| s.clone())
             .collect();
-        
+
         if !key_strengths.is_empty() {
-            advice.push(format!("Consistent strengths to leverage: {}", key_strengths.join(", ")));
+            advice.push(format!(
+                "Consistent strengths to leverage: {}",
+                key_strengths.join(", ")
+            ));
         }
-        
+
         // Calculate trend (comparing recent to older evaluations)
         let mid_point = evals.len() / 2;
-        let recent: f64 = evals[..mid_point].iter().map(|e| e.overall_score).sum::<f64>() / mid_point as f64;
-        let older: f64 = evals[mid_point..].iter().map(|e| e.overall_score).sum::<f64>() / (evals.len() - mid_point) as f64;
-        
+        let recent: f64 = evals[..mid_point]
+            .iter()
+            .map(|e| e.overall_score)
+            .sum::<f64>()
+            / mid_point as f64;
+        let older: f64 = evals[mid_point..]
+            .iter()
+            .map(|e| e.overall_score)
+            .sum::<f64>()
+            / (evals.len() - mid_point) as f64;
+
         let trend = recent - older;
         if trend > 0.1 {
-            advice.push(format!("📈 Performance trend: Improving (+{:.0}%)", trend * 100.0));
+            advice.push(format!(
+                "📈 Performance trend: Improving (+{:.0}%)",
+                trend * 100.0
+            ));
         } else if trend < -0.1 {
-            advice.push(format!("📉 Performance trend: Declining ({:.0}%)", trend * 100.0));
+            advice.push(format!(
+                "📉 Performance trend: Declining ({:.0}%)",
+                trend * 100.0
+            ));
         } else {
             advice.push("➡️ Performance trend: Stable".to_string());
         }
-        
+
         if advice.is_empty() {
             String::new()
         } else {
@@ -877,7 +936,7 @@ mod tests {
     fn test_successful_turn_evaluation() {
         let turn = create_test_turn(true, vec![create_successful_tool("read_file")], 1000);
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
+
         assert_eq!(eval.session_id, "test-session");
         assert_eq!(eval.dimension_scores.len(), 4);
         assert!(eval.overall_score >= 0.7); // Should be at least 70%
@@ -887,9 +946,11 @@ mod tests {
     fn test_failed_turn_evaluation() {
         let turn = create_test_turn(false, vec![], 5000);
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
+
         // Task success should be 0
-        let task_score = eval.dimension_scores.iter()
+        let task_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::TaskSuccess)
             .unwrap();
         assert_eq!(task_score.score, 0.0);
@@ -899,8 +960,10 @@ mod tests {
     fn test_tool_selection_no_tools() {
         let turn = create_test_turn(true, vec![], 500);
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let tool_score = eval.dimension_scores.iter()
+
+        let tool_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::ToolSelection)
             .unwrap();
         assert_eq!(tool_score.score, 0.7); // Neutral for no tools
@@ -914,8 +977,10 @@ mod tests {
         ];
         let turn = create_test_turn(true, tools, 2000);
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let tool_score = eval.dimension_scores.iter()
+
+        let tool_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::ToolSelection)
             .unwrap();
         assert!(tool_score.score >= 0.9); // Should be high
@@ -929,8 +994,10 @@ mod tests {
         ];
         let turn = create_test_turn(true, tools, 2000);
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let tool_score = eval.dimension_scores.iter()
+
+        let tool_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::ToolSelection)
             .unwrap();
         assert!(tool_score.score < 1.0); // Should be penalized
@@ -942,8 +1009,10 @@ mod tests {
         let tools = vec![create_successful_tool("read_file")];
         let turn = create_test_turn(true, tools, 500); // Very fast
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let efficiency_score = eval.dimension_scores.iter()
+
+        let efficiency_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::Efficiency)
             .unwrap();
         assert!(efficiency_score.score >= 0.8);
@@ -969,14 +1038,20 @@ mod tests {
             }),
         };
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let efficiency_score = eval.dimension_scores.iter()
+
+        let efficiency_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::Efficiency)
             .unwrap();
         // Slow response + very high token usage should result in low score
         // duration_score = 0.2 (>= 30s), token_score = 0.4 (>= 5000 tokens)
         // Combined = (0.2 + 0.4) / 2 = 0.3
-        assert!(efficiency_score.score < 0.4, "Expected low score for slow+very-high-token, got {}", efficiency_score.score);
+        assert!(
+            efficiency_score.score < 0.4,
+            "Expected low score for slow+very-high-token, got {}",
+            efficiency_score.score
+        );
     }
 
     #[test]
@@ -993,8 +1068,10 @@ mod tests {
             token_usage: None,
         };
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let quality_score = eval.dimension_scores.iter()
+
+        let quality_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::ResponseQuality)
             .unwrap();
         assert_eq!(quality_score.score, 0.0);
@@ -1019,11 +1096,17 @@ mod tests {
             }),
         };
         let eval = SelfEvaluationEngine::evaluate(&turn);
-        
-        let quality_score = eval.dimension_scores.iter()
+
+        let quality_score = eval
+            .dimension_scores
+            .iter()
             .find(|ds| ds.dimension == EvaluationDimension::ResponseQuality)
             .unwrap();
-        assert!(quality_score.score >= 0.7, "Expected >= 0.7 for good-length response, got {}", quality_score.score);
+        assert!(
+            quality_score.score >= 0.7,
+            "Expected >= 0.7 for good-length response, got {}",
+            quality_score.score
+        );
     }
 
     #[test]
@@ -1031,7 +1114,7 @@ mod tests {
         let manager = SelfEvaluationManager::new();
         let turn = create_test_turn(true, vec![create_successful_tool("test")], 100);
         let eval = manager.evaluate_turn(&turn);
-        
+
         // Verify by stats
         let stats = manager.get_stats();
         assert_eq!(stats.total_evaluations, 1);
@@ -1041,7 +1124,7 @@ mod tests {
     #[test]
     fn test_manager_stats() {
         let manager = SelfEvaluationManager::new();
-        
+
         // Add several evaluations
         for i in 0..5 {
             let tools = if i % 2 == 0 {
@@ -1052,7 +1135,7 @@ mod tests {
             let turn = create_test_turn(i > 0, tools, 1000 + i as u64 * 100);
             manager.evaluate_turn(&turn);
         }
-        
+
         let stats = manager.get_stats();
         assert_eq!(stats.total_evaluations, 5);
         assert!(stats.avg_overall_score > 0.0);

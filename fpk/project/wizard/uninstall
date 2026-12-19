@@ -1,0 +1,37 @@
+[
+  {
+    "stepTitle": "确认卸载",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_delete_data",
+        "label": "是否保留 TinyClaw 配置数据(包括工作空间、日志等所有数据)",
+        "initValue": "",
+        "options": [
+          {
+            "label": "保留数据（推荐）",
+            "value": "false"
+          },
+          {
+            "label": "删除所有数据 - 此操作不可恢复！",
+            "value": "true"
+          }
+        ],
+        "rules": [
+          {
+            "required": true,
+            "message": "请选择数据保留选项"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": " "
+      },
+      {
+        "type": "tips",
+        "helpText": "卸载会强制停止所有 TinyClaw 服务"
+      }
+    ]
+  }
+]

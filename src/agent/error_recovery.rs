@@ -105,7 +105,10 @@ impl ErrorRecovery {
 
         let mut report = format!(
             "[TOOL_ERROR] tool={}{}\n  error_kind={}\n  message={}",
-            tool_name, retry_hint, self.kind.label(), self.message
+            tool_name,
+            retry_hint,
+            self.kind.label(),
+            self.message
         );
 
         if let Some(ref suggestion) = self.suggestion {
@@ -126,7 +129,8 @@ fn classify_error(error_msg: &str) -> ToolErrorKind {
         || msg_lower.contains("doesn't exist")
         || msg_lower.contains("does not exist")
         || msg_lower.contains("ENOENT")
-        || msg_lower.contains("error 2") // Linux ENOENT
+        || msg_lower.contains("error 2")
+    // Linux ENOENT
     {
         return ToolErrorKind::NotFound;
     }

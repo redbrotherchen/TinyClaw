@@ -72,11 +72,20 @@ pub struct FeedbackPeriodStats {
 
 impl FeedbackPeriodStats {
     /// Create stats from feedback entries for a period
-    pub fn from_feedback(period: &str, start: DateTime<Utc>, end: DateTime<Utc>, feedbacks: &[&TurnFeedback], is_current: bool) -> Self {
+    pub fn from_feedback(
+        period: &str,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        feedbacks: &[&TurnFeedback],
+        is_current: bool,
+    ) -> Self {
         let total_count = feedbacks.len() as u32;
         let thumbs_up_count = feedbacks.iter().filter(|f| f.is_positive()).count() as u32;
         let thumbs_down_count = feedbacks.iter().filter(|f| f.is_negative()).count() as u32;
-        let neutral_count = feedbacks.iter().filter(|f| f.rating == FeedbackRating::Neutral).count() as u32;
+        let neutral_count = feedbacks
+            .iter()
+            .filter(|f| f.rating == FeedbackRating::Neutral)
+            .count() as u32;
         let positive_rate = if total_count > 0 {
             thumbs_up_count as f32 / total_count as f32
         } else {
@@ -171,21 +180,53 @@ impl IssueType {
         let lower = comment.to_lowercase();
 
         // Check for specific patterns
-        if lower.contains("too long") || lower.contains("too verbose") || lower.contains("too detailed") || lower.contains("wordy") {
+        if lower.contains("too long")
+            || lower.contains("too verbose")
+            || lower.contains("too detailed")
+            || lower.contains("wordy")
+        {
             Some(Self::Verbose)
-        } else if lower.contains("too short") || lower.contains("too brief") || lower.contains("not enough") || lower.contains("lacking detail") {
+        } else if lower.contains("too short")
+            || lower.contains("too brief")
+            || lower.contains("not enough")
+            || lower.contains("lacking detail")
+        {
             Some(Self::TooBrief)
-        } else if lower.contains("wrong") || lower.contains("incorrect") || lower.contains("inaccurate") || lower.contains("bad information") {
+        } else if lower.contains("wrong")
+            || lower.contains("incorrect")
+            || lower.contains("inaccurate")
+            || lower.contains("bad information")
+        {
             Some(Self::IncorrectInfo)
-        } else if lower.contains("misunderstand") || lower.contains("didn't understand") || lower.contains("don't understand") || lower.contains("wrong topic") {
+        } else if lower.contains("misunderstand")
+            || lower.contains("didn't understand")
+            || lower.contains("don't understand")
+            || lower.contains("wrong topic")
+        {
             Some(Self::Misunderstood)
-        } else if lower.contains("didn't work") || lower.contains("doesn't work") || lower.contains("failed") || lower.contains("error") {
+        } else if lower.contains("didn't work")
+            || lower.contains("doesn't work")
+            || lower.contains("failed")
+            || lower.contains("error")
+        {
             Some(Self::ToolFailed)
-        } else if lower.contains("not helpful") || lower.contains("didn't help") || lower.contains("doesn't help") || lower.contains("couldn't solve") {
+        } else if lower.contains("not helpful")
+            || lower.contains("didn't help")
+            || lower.contains("doesn't help")
+            || lower.contains("couldn't solve")
+        {
             Some(Self::NotHelpful)
-        } else if lower.contains("confusing") || lower.contains("unclear") || lower.contains("hard to understand") || lower.contains("didn't make sense") {
+        } else if lower.contains("confusing")
+            || lower.contains("unclear")
+            || lower.contains("hard to understand")
+            || lower.contains("didn't make sense")
+        {
             Some(Self::Confusing)
-        } else if lower.contains("slow") || lower.contains("taking too long") || lower.contains("takes forever") || lower.contains("too slow") {
+        } else if lower.contains("slow")
+            || lower.contains("taking too long")
+            || lower.contains("takes forever")
+            || lower.contains("too slow")
+        {
             Some(Self::Slow)
         } else {
             None
@@ -218,14 +259,18 @@ pub struct FeedbackTrendAnalyzer;
 
 impl FeedbackTrendAnalyzer {
     /// Analyze feedback trends across all sessions or a specific session
-    pub fn analyze_trends(manager: &TurnFeedbackManager, session_id: Option<&str>) -> FeedbackTrendAnalysis {
+    pub fn analyze_trends(
+        manager: &TurnFeedbackManager,
+        session_id: Option<&str>,
+    ) -> FeedbackTrendAnalysis {
         // Get relevant feedback
         let all_feedback: Vec<TurnFeedback> = if let Some(sid) = session_id {
             manager.get_session_feedback(sid)
         } else {
             // Get feedback from all sessions
             let sessions = manager.get_sessions_with_feedback();
-            sessions.iter()
+            sessions
+                .iter()
                 .flat_map(|s| manager.get_session_feedback(s))
                 .collect()
         };
@@ -244,7 +289,12 @@ impl FeedbackTrendAnalyzer {
         let (overall_trend, trend_strength) = Self::calculate_trend(&period_stats);
 
         // Generate summary
-        let summary = Self::generate_summary(&overall_trend, trend_strength, &period_stats, &issue_patterns);
+        let summary = Self::generate_summary(
+            &overall_trend,
+            trend_strength,
+            &period_stats,
+            &issue_patterns,
+        );
 
         let periods_analyzed = period_stats.len() as u32;
         let total_feedback_analyzed = sorted_feedback.len() as u32;
@@ -279,7 +329,8 @@ impl FeedbackTrendAnalyzer {
             };
 
             // Filter feedback in this period
-            let period_feedback: Vec<_> = feedback.iter()
+            let period_feedback: Vec<_> = feedback
+                .iter()
                 .filter(|f| f.created_at >= period_start && f.created_at < period_end)
                 .collect();
 
@@ -329,7 +380,8 @@ impl FeedbackTrendAnalyzer {
         }
 
         // Convert to sorted vec (most frequent first)
-        let mut patterns: Vec<_> = pattern_map.into_iter()
+        let mut patterns: Vec<_> = pattern_map
+            .into_iter()
             .map(|(issue_type, (count, first, last, examples))| {
                 let suggestion = Self::get_suggestion_for_issue(&issue_type, count);
                 FeedbackIssuePattern {
@@ -349,15 +401,37 @@ impl FeedbackTrendAnalyzer {
 
     /// Get a suggestion for an issue type
     fn get_suggestion_for_issue(issue: &IssueType, count: u32) -> String {
-        let count_text = if count > 3 { "frequently" } else { "occasionally" };
+        let count_text = if count > 3 {
+            "frequently"
+        } else {
+            "occasionally"
+        };
         match issue {
-            IssueType::Verbose => format!("Be more concise — {} reported as too verbose", count_text),
-            IssueType::TooBrief => format!("Provide more detail — {} reported as too brief", count_text),
-            IssueType::IncorrectInfo => format!("Verify information carefully — {} reported incorrect info", count_text),
-            IssueType::Misunderstood => format!("Ask clarifying questions — {} misunderstood the request", count_text),
-            IssueType::ToolFailed => format!("Check tool errors more carefully — {} had tool failures", count_text),
-            IssueType::NotHelpful => format!("Try different approaches — {} still unresolved", count_text),
-            IssueType::Confusing => format!("Structure responses better — {} found confusing", count_text),
+            IssueType::Verbose => {
+                format!("Be more concise — {} reported as too verbose", count_text)
+            }
+            IssueType::TooBrief => {
+                format!("Provide more detail — {} reported as too brief", count_text)
+            }
+            IssueType::IncorrectInfo => format!(
+                "Verify information carefully — {} reported incorrect info",
+                count_text
+            ),
+            IssueType::Misunderstood => format!(
+                "Ask clarifying questions — {} misunderstood the request",
+                count_text
+            ),
+            IssueType::ToolFailed => format!(
+                "Check tool errors more carefully — {} had tool failures",
+                count_text
+            ),
+            IssueType::NotHelpful => {
+                format!("Try different approaches — {} still unresolved", count_text)
+            }
+            IssueType::Confusing => format!(
+                "Structure responses better — {} found confusing",
+                count_text
+            ),
             IssueType::Slow => format!("Optimize response time — {} reported slow", count_text),
         }
     }
@@ -365,9 +439,7 @@ impl FeedbackTrendAnalyzer {
     /// Calculate trend direction and strength from period stats
     fn calculate_trend(periods: &[FeedbackPeriodStats]) -> (TrendDirection, f32) {
         // Filter periods with data
-        let periods_with_data: Vec<_> = periods.iter()
-            .filter(|p| p.total_count > 0)
-            .collect();
+        let periods_with_data: Vec<_> = periods.iter().filter(|p| p.total_count > 0).collect();
 
         if periods_with_data.len() < 2 {
             return (TrendDirection::InsufficientData, 0.0);
@@ -375,13 +447,17 @@ impl FeedbackTrendAnalyzer {
 
         // Calculate average positive rate for first half vs second half
         let mid = periods_with_data.len() / 2;
-        let first_half: f32 = periods_with_data[..mid].iter()
+        let first_half: f32 = periods_with_data[..mid]
+            .iter()
             .map(|p| p.positive_rate)
-            .sum::<f32>() / mid as f32;
+            .sum::<f32>()
+            / mid as f32;
 
-        let second_half: f32 = periods_with_data[mid..].iter()
+        let second_half: f32 = periods_with_data[mid..]
+            .iter()
             .map(|p| p.positive_rate)
-            .sum::<f32>() / (periods_with_data.len() - mid) as f32;
+            .sum::<f32>()
+            / (periods_with_data.len() - mid) as f32;
 
         let change = second_half - first_half;
 
@@ -413,14 +489,23 @@ impl FeedbackTrendAnalyzer {
         match trend {
             TrendDirection::Improving => {
                 if strength > 0.5 {
-                    parts.push("Strong improvement in feedback quality over the analyzed period.".to_string());
+                    parts.push(
+                        "Strong improvement in feedback quality over the analyzed period."
+                            .to_string(),
+                    );
                 } else {
-                    parts.push("Slight improvement in feedback quality over the analyzed period.".to_string());
+                    parts.push(
+                        "Slight improvement in feedback quality over the analyzed period."
+                            .to_string(),
+                    );
                 }
             }
             TrendDirection::Declining => {
                 if strength > 0.5 {
-                    parts.push("Significant decline in feedback quality — review recent changes.".to_string());
+                    parts.push(
+                        "Significant decline in feedback quality — review recent changes."
+                            .to_string(),
+                    );
                 } else {
                     parts.push("Slight decline in feedback quality.".to_string());
                 }
@@ -438,10 +523,16 @@ impl FeedbackTrendAnalyzer {
         if periods_with_data > 0 {
             let total = periods.iter().map(|p| p.total_count).sum::<u32>();
             let thumbs_up = periods.iter().map(|p| p.thumbs_up_count).sum::<u32>();
-            let overall_rate = if total > 0 { thumbs_up as f32 / total as f32 } else { 0.0 };
+            let overall_rate = if total > 0 {
+                thumbs_up as f32 / total as f32
+            } else {
+                0.0
+            };
             parts.push(format!(
                 "Analyzed {} feedback entries across {} periods with {:.0}% positive rate.",
-                total, periods_with_data, overall_rate * 100.0
+                total,
+                periods_with_data,
+                overall_rate * 100.0
             ));
         } else {
             parts.push("No feedback data available for analysis.".to_string());
@@ -467,15 +558,42 @@ mod tests {
 
     #[test]
     fn test_issue_type_detection() {
-        assert_eq!(IssueType::detect_from_comment("Response is too long"), Some(IssueType::Verbose));
-        assert_eq!(IssueType::detect_from_comment("TOO VERBOSE"), Some(IssueType::Verbose));
-        assert_eq!(IssueType::detect_from_comment("too short and lacking detail"), Some(IssueType::TooBrief));
-        assert_eq!(IssueType::detect_from_comment("wrong information provided"), Some(IssueType::IncorrectInfo));
-        assert_eq!(IssueType::detect_from_comment("didn't understand what I wanted"), Some(IssueType::Misunderstood));
-        assert_eq!(IssueType::detect_from_comment("didn't work at all"), Some(IssueType::ToolFailed));
-        assert_eq!(IssueType::detect_from_comment("not helpful at all"), Some(IssueType::NotHelpful));
-        assert_eq!(IssueType::detect_from_comment("very confusing response"), Some(IssueType::Confusing));
-        assert_eq!(IssueType::detect_from_comment("too slow to respond"), Some(IssueType::Slow));
+        assert_eq!(
+            IssueType::detect_from_comment("Response is too long"),
+            Some(IssueType::Verbose)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("TOO VERBOSE"),
+            Some(IssueType::Verbose)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("too short and lacking detail"),
+            Some(IssueType::TooBrief)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("wrong information provided"),
+            Some(IssueType::IncorrectInfo)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("didn't understand what I wanted"),
+            Some(IssueType::Misunderstood)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("didn't work at all"),
+            Some(IssueType::ToolFailed)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("not helpful at all"),
+            Some(IssueType::NotHelpful)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("very confusing response"),
+            Some(IssueType::Confusing)
+        );
+        assert_eq!(
+            IssueType::detect_from_comment("too slow to respond"),
+            Some(IssueType::Slow)
+        );
         assert_eq!(IssueType::detect_from_comment("great job!"), None);
     }
 
@@ -513,7 +631,10 @@ mod tests {
     #[test]
     fn test_issue_type_display() {
         assert_eq!(IssueType::Verbose.display_name(), "Response too verbose");
-        assert_eq!(IssueType::IncorrectInfo.display_name(), "Incorrect information");
+        assert_eq!(
+            IssueType::IncorrectInfo.display_name(),
+            "Incorrect information"
+        );
         assert_eq!(IssueType::ToolFailed.emoji(), "🔧");
     }
 

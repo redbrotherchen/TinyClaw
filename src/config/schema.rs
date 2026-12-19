@@ -35,15 +35,15 @@ pub struct ModelConfig {
     pub name: String,
 
     /// API key (for cloud providers)
-    #[serde(default)]
+    #[serde(default, alias = "apiKey")]
     pub api_key: Option<String>,
 
     /// API base URL
-    #[serde(default)]
+    #[serde(default, alias = "baseUrl")]
     pub base_url: Option<String>,
 
     /// Max tokens for response
-    #[serde(default = "default_max_tokens")]
+    #[serde(default = "default_max_tokens", alias = "maxTokens")]
     pub max_tokens: u32,
 }
 
@@ -87,7 +87,7 @@ pub struct Config {
     pub retry: RetryConfig,
 
     /// Hot reload configuration
-    #[serde(default)]
+    #[serde(default, alias = "hotReload")]
     pub hot_reload: HotReloadConfig,
 
     /// Persistence configuration
@@ -97,6 +97,10 @@ pub struct Config {
     /// Graceful shutdown configuration
     #[serde(default)]
     pub shutdown: ShutdownConfig,
+
+    /// IM channel adapters (webhook, dingtalk, qq, lark, wechat)
+    #[serde(default)]
+    pub channels: crate::channels::ChannelsConfig,
 }
 
 /// Persistence configuration
@@ -112,7 +116,7 @@ pub struct PersistenceConfig {
 
     /// Custom skills file path (relative to data_dir or absolute)
     /// Set to empty string to disable skills persistence
-    #[serde(default = "default_skills_path")]
+    #[serde(default = "default_skills_path", alias = "skillsPath")]
     pub skills_path: String,
 }
 
@@ -138,15 +142,13 @@ fn default_skills_path() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShutdownConfig {
     /// Timeout for draining active connections (seconds)
-    #[serde(default = "default_shutdown_timeout_secs")]
+    #[serde(default = "default_shutdown_timeout_secs", alias = "timeoutSecs")]
     pub timeout_secs: u64,
 }
 
 impl Default for ShutdownConfig {
     fn default() -> Self {
-        Self {
-            timeout_secs: 30,
-        }
+        Self { timeout_secs: 30 }
     }
 }
 
@@ -166,7 +168,7 @@ pub struct GatewayConfig {
     pub verbose: bool,
 
     /// Data directory
-    #[serde(default)]
+    #[serde(default, alias = "dataDir")]
     pub data_dir: Option<String>,
 }
 
@@ -195,12 +197,18 @@ pub struct AgentConfig {
     #[serde(default)]
     pub provider: Option<ModelProvider>,
 
+    /// Provider family name (deepseek, glm, qwen, moonshot, ...). When set,
+    /// this takes precedence over the legacy `provider` enum and lets any
+    /// OpenAI-compatible family from the registry be selected.
+    #[serde(default, alias = "providerFamily")]
+    pub provider_family: Option<String>,
+
     /// Model API key
-    #[serde(default)]
+    #[serde(default, alias = "apiKey")]
     pub api_key: Option<String>,
 
     /// Model API base URL
-    #[serde(default = "default_api_base")]
+    #[serde(default = "default_api_base", alias = "apiBase")]
     pub api_base: String,
 
     /// Workspace directory
@@ -213,6 +221,7 @@ impl Default for AgentConfig {
         Self {
             model: default_model(),
             provider: None,
+            provider_family: None,
             api_key: None,
             api_base: default_api_base(),
             workspace: None,
@@ -232,7 +241,7 @@ fn default_api_base() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ToolsConfig {
     /// Enable exec tool
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", alias = "execEnabled")]
     pub exec_enabled: bool,
 }
 
@@ -244,19 +253,19 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RetryConfig {
     /// Maximum number of retries
-    #[serde(default = "default_max_retries")]
+    #[serde(default = "default_max_retries", alias = "maxRetries")]
     pub max_retries: u32,
 
     /// Initial delay in milliseconds
-    #[serde(default = "default_initial_delay_ms")]
+    #[serde(default = "default_initial_delay_ms", alias = "initialDelayMs")]
     pub initial_delay_ms: u64,
 
     /// Maximum delay in milliseconds
-    #[serde(default = "default_max_delay_ms")]
+    #[serde(default = "default_max_delay_ms", alias = "maxDelayMs")]
     pub max_delay_ms: u64,
 
     /// Enable exponential backoff
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", alias = "exponentialBackoff")]
     pub exponential_backoff: bool,
 }
 
@@ -291,11 +300,11 @@ pub struct HotReloadConfig {
     pub enabled: bool,
 
     /// Config file path to watch (default: ~/.config/tiny_claw/config.json)
-    #[serde(default)]
+    #[serde(default, alias = "watchPath")]
     pub watch_path: Option<String>,
 
     /// Poll interval in milliseconds (for file system events)
-    #[serde(default = "default_poll_interval_ms")]
+    #[serde(default = "default_poll_interval_ms", alias = "pollIntervalMs")]
     pub poll_interval_ms: u64,
 }
 
@@ -349,13 +358,11 @@ pub fn load_config(path: &std::path::Path) -> anyhow::Result<Config> {
 pub fn parse_config(content: &str, format: &str) -> anyhow::Result<Config> {
     match format.to_lowercase().as_str() {
         "yaml" | "yml" => {
-            serde_yaml::from_str(content)
-                .map_err(|e| anyhow::anyhow!("YAML parse error: {}", e))
+            serde_yaml::from_str(content).map_err(|e| anyhow::anyhow!("YAML parse error: {}", e))
         }
         _ => {
             // Default to JSON for any other format
-            serde_json::from_str(content)
-                .map_err(|e| anyhow::anyhow!("JSON parse error: {}", e))
+            serde_json::from_str(content).map_err(|e| anyhow::anyhow!("JSON parse error: {}", e))
         }
     }
 }
@@ -364,10 +371,8 @@ pub fn parse_config(content: &str, format: &str) -> anyhow::Result<Config> {
 #[allow(dead_code)]
 pub fn serialize_config(config: &Config, format: &str) -> anyhow::Result<String> {
     match format.to_lowercase().as_str() {
-        "yaml" | "yml" => {
-            serde_yaml::to_string(config)
-                .map_err(|e| anyhow::anyhow!("YAML serialize error: {}", e))
-        }
+        "yaml" | "yml" => serde_yaml::to_string(config)
+            .map_err(|e| anyhow::anyhow!("YAML serialize error: {}", e)),
         _ => {
             // Default to JSON for any other format
             serde_json::to_string_pretty(config)
@@ -384,6 +389,25 @@ pub fn default_config_path() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_provider_family_field() {
+        let json = r#"{"model":"deepseek-chat","providerFamily":"deepseek","apiKey":"sk-x","apiBase":"https://api.deepseek.com/v1"}"#;
+        let cfg: AgentConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.provider_family.as_deref(), Some("deepseek"));
+        assert_eq!(cfg.model, "deepseek-chat");
+        assert_eq!(cfg.api_key.as_deref(), Some("sk-x"));
+    }
+
+    #[test]
+    fn test_example_config_camel_case() {
+        let json = std::fs::read_to_string("examples/config.json").unwrap();
+        let cfg: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(cfg.gateway.data_dir, None);
+        assert_eq!(cfg.agent.api_key.as_deref(), Some("your-api-key-here"));
+        assert_eq!(cfg.agent.api_base, "https://api.anthropic.com");
+        assert!(cfg.tools.exec_enabled);
+    }
 
     #[test]
     fn test_model_provider_display_name() {
@@ -423,7 +447,8 @@ mod tests {
 
     #[test]
     fn test_model_config_deserialization() {
-        let json = r#"{"provider": "openai", "name": "gpt-4", "api_key": "sk-test", "max_tokens": 2048}"#;
+        let json =
+            r#"{"provider": "openai", "name": "gpt-4", "api_key": "sk-test", "max_tokens": 2048}"#;
         let config: ModelConfig = serde_json::from_str(json).unwrap();
 
         assert_eq!(config.provider, ModelProvider::OpenAI);

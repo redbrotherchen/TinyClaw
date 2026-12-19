@@ -9,10 +9,10 @@
 //! - Detects tool combinations that often lead to success
 //! - Provides learned patterns to enhance tool strategy guidance
 
+use crate::agent::turn_history::TurnRecord;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use crate::agent::turn_history::TurnRecord;
 
 /// A learned tool usage pattern from historical data
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,14 +86,19 @@ impl ToolStats {
         let new_avg = if self.usage_count == 1 {
             duration_ms as f64
         } else {
-            ((self.avg_duration_ms as f64 * (self.usage_count - 1) as f64) + duration_ms as f64) / self.usage_count as f64
+            ((self.avg_duration_ms as f64 * (self.usage_count - 1) as f64) + duration_ms as f64)
+                / self.usage_count as f64
         };
         self.avg_duration_ms = new_avg as u64;
     }
 
     /// Add a tool that often follows this one
     pub fn add_follower(&mut self, tool_name: &str) {
-        if let Some(pos) = self.often_followed_by.iter().position(|(n, _)| n == tool_name) {
+        if let Some(pos) = self
+            .often_followed_by
+            .iter()
+            .position(|(n, _)| n == tool_name)
+        {
             self.often_followed_by[pos].1 += 1;
         } else {
             self.often_followed_by.push((tool_name.to_string(), 1));
@@ -105,7 +110,11 @@ impl ToolStats {
 
     /// Add a tool that often precedes this one
     pub fn add_predecessor(&mut self, tool_name: &str) {
-        if let Some(pos) = self.often_preceded_by.iter().position(|(n, _)| n == tool_name) {
+        if let Some(pos) = self
+            .often_preceded_by
+            .iter()
+            .position(|(n, _)| n == tool_name)
+        {
             self.often_preceded_by[pos].1 += 1;
         } else {
             self.often_preceded_by.push((tool_name.to_string(), 1));
@@ -208,7 +217,9 @@ impl ToolPatternLearner {
             // Record individual tool stats
             for tool in &turn.tools {
                 total_tool_executions += 1;
-                let stats = tool_stats.entry(tool.name.clone()).or_insert_with(|| ToolStats::new(tool.name.clone()));
+                let stats = tool_stats
+                    .entry(tool.name.clone())
+                    .or_insert_with(|| ToolStats::new(tool.name.clone()));
                 stats.record_execution(tool.duration_ms, tool.success);
                 if tool.success {
                     total_successes += 1;
@@ -245,12 +256,15 @@ impl ToolPatternLearner {
                             .collect();
                         let key = pattern.join("->");
 
-                        let entry = pattern_counts.entry(key).or_insert((pattern.clone(), 0, 0, 0));
+                        let entry = pattern_counts
+                            .entry(key)
+                            .or_insert((pattern.clone(), 0, 0, 0));
                         entry.2 += 1; // total count
                         if turn.success {
                             entry.1 += 1; // success count
                         }
-                        entry.3 += turn.tools.get(start).map(|t| t.duration_ms).unwrap_or(0); // Use first tool's duration as approximation
+                        entry.3 += turn.tools.get(start).map(|t| t.duration_ms).unwrap_or(0);
+                        // Use first tool's duration as approximation
                     }
                 }
             }
@@ -279,7 +293,9 @@ impl ToolPatternLearner {
         learned_patterns.sort_by(|a, b| {
             let score_a = a.success_rate * a.usage_count as f32;
             let score_b = b.success_rate * b.usage_count as f32;
-            score_b.partial_cmp(&score_a).unwrap_or(std::cmp::Ordering::Equal)
+            score_b
+                .partial_cmp(&score_a)
+                .unwrap_or(std::cmp::Ordering::Equal)
         });
 
         // Keep top 20 patterns
@@ -355,7 +371,11 @@ impl ToolPatternLearner {
         let mut result: Vec<(String, usize, f32)> = next_tools
             .into_iter()
             .map(|(tool, (count, weighted_rate))| {
-                let avg_success = if count > 0 { weighted_rate / count as f32 } else { 0.0 };
+                let avg_success = if count > 0 {
+                    weighted_rate / count as f32
+                } else {
+                    0.0
+                };
                 (tool, count, avg_success)
             })
             .filter(|(_, count, _)| *count >= 2)
@@ -364,7 +384,9 @@ impl ToolPatternLearner {
         result.sort_by(|a, b| {
             // Sort by usage count, then by success rate
             match b.1.cmp(&a.1) {
-                std::cmp::Ordering::Equal => b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal),
+                std::cmp::Ordering::Equal => {
+                    b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal)
+                }
                 other => other,
             }
         });
@@ -377,19 +399,25 @@ impl ToolPatternLearner {
         let mut tips = Vec::new();
 
         // Find tools with high success rates
-        let mut sorted_tools: Vec<_> = self.analysis
+        let mut sorted_tools: Vec<_> = self
+            .analysis
             .tool_stats
             .values()
             .filter(|s| s.usage_count >= 3)
             .collect::<Vec<_>>();
 
-        sorted_tools.sort_by(|a, b| b.success_rate.partial_cmp(&a.success_rate).unwrap_or(std::cmp::Ordering::Equal));
+        sorted_tools.sort_by(|a, b| {
+            b.success_rate
+                .partial_cmp(&a.success_rate)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         // Top performing tools
         if let Some(top) = sorted_tools.first() {
             tips.push(format!(
                 "{} has the highest success rate ({:.0}%) among frequently used tools",
-                top.name, top.success_rate * 100.0
+                top.name,
+                top.success_rate * 100.0
             ));
         }
 
@@ -428,7 +456,8 @@ impl ToolPatternLearner {
         for tool in low_success_tools.iter().take(2) {
             tips.push(format!(
                 "Warning: {} has low success rate ({:.0}%). Consider alternative approaches",
-                tool.name, tool.success_rate * 100.0
+                tool.name,
+                tool.success_rate * 100.0
             ));
         }
 
@@ -477,7 +506,11 @@ mod tests {
     #[test]
     fn test_learn_basic_tool_stats() {
         let turns = vec![
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
             create_test_turn("s1", vec![("read_file", true, 80)], true),
             create_test_turn("s1", vec![("exec", false, 200)], false),
         ];
@@ -497,9 +530,11 @@ mod tests {
 
     #[test]
     fn test_tool_transitions() {
-        let turns = vec![
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-        ];
+        let turns = vec![create_test_turn(
+            "s1",
+            vec![("read_file", true, 100), ("grep", true, 50)],
+            true,
+        )];
 
         let mut learner = ToolPatternLearner::new();
         learner.learn_from_turns(&turns);
@@ -512,10 +547,26 @@ mod tests {
     #[test]
     fn test_learned_patterns() {
         let turns = vec![
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-            create_test_turn("s1", vec![("read_file", false, 100), ("grep", false, 50)], false),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
+            create_test_turn(
+                "s1",
+                vec![("read_file", false, 100), ("grep", false, 50)],
+                false,
+            ),
         ];
 
         let mut learner = ToolPatternLearner::new();
@@ -525,7 +576,9 @@ mod tests {
         let patterns = learner.get_patterns_starting_with("read_file");
         assert!(!patterns.is_empty());
 
-        let read_grep = patterns.iter().find(|p| p.tools == vec!["read_file", "grep"]);
+        let read_grep = patterns
+            .iter()
+            .find(|p| p.tools == vec!["read_file", "grep"]);
         assert!(read_grep.is_some());
         let pattern = read_grep.unwrap();
         assert!(pattern.success_rate > 0.5); // 3/4 success
@@ -534,9 +587,21 @@ mod tests {
     #[test]
     fn test_get_successful_next_tools() {
         let turns = vec![
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-            create_test_turn("s1", vec![("read_file", true, 100), ("edit_file", true, 50)], false), // less successful
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("edit_file", true, 50)],
+                false,
+            ), // less successful
         ];
 
         let mut learner = ToolPatternLearner::new();
@@ -551,8 +616,16 @@ mod tests {
     #[test]
     fn test_generate_tips() {
         let turns = vec![
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
-            create_test_turn("s1", vec![("read_file", true, 100), ("grep", true, 50)], true),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
+            create_test_turn(
+                "s1",
+                vec![("read_file", true, 100), ("grep", true, 50)],
+                true,
+            ),
             create_test_turn("s1", vec![("exec", false, 200), ("grep", false, 50)], false),
         ];
 

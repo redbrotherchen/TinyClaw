@@ -6,10 +6,10 @@
 
 use crate::agent::suggestion::{Suggestion, SuggestionType};
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use parking_lot::RwLock;
 
 /// Maximum suggestions to keep per session
 const MAX_SUGGESTIONS_PER_SESSION: usize = 20;
@@ -195,7 +195,9 @@ impl SuggestionManager {
         let suggestions_path = self.base_path.join("suggestions.json");
         if suggestions_path.exists() {
             if let Ok(content) = std::fs::read_to_string(&suggestions_path) {
-                if let Ok(data) = serde_json::from_str::<HashMap<String, Vec<TrackedSuggestion>>>(&content) {
+                if let Ok(data) =
+                    serde_json::from_str::<HashMap<String, Vec<TrackedSuggestion>>>(&content)
+                {
                     let mut suggestions = self.suggestions.write();
                     *suggestions = data;
                     // Filter out expired suggestions
@@ -249,7 +251,7 @@ impl SuggestionManager {
     /// Add new suggestions for a session (replacing any expired/old ones)
     pub fn set_suggestions(&self, session_id: &str, new_suggestions: Vec<Suggestion>) {
         let mut suggestions = self.suggestions.write();
-        
+
         // Get existing pending suggestions
         let existing: Vec<_> = suggestions
             .get(session_id)
@@ -267,8 +269,8 @@ impl SuggestionManager {
             .map(|sugs| {
                 sugs.iter()
                     .filter(|s| {
-                        s.feedback != SuggestionFeedback::Pending 
-                        && Utc::now() - s.suggestion.created_at < chrono::Duration::minutes(5)
+                        s.feedback != SuggestionFeedback::Pending
+                            && Utc::now() - s.suggestion.created_at < chrono::Duration::minutes(5)
                     })
                     .cloned()
                     .collect()
@@ -288,7 +290,12 @@ impl SuggestionManager {
         all.extend(tracked);
 
         // Limit total per session
-        all.sort_by(|a, b| b.suggestion.confidence.partial_cmp(&a.suggestion.confidence).unwrap());
+        all.sort_by(|a, b| {
+            b.suggestion
+                .confidence
+                .partial_cmp(&a.suggestion.confidence)
+                .unwrap()
+        });
         all.truncate(MAX_SUGGESTIONS_PER_SESSION);
 
         suggestions.insert(session_id.to_string(), all);
@@ -313,10 +320,7 @@ impl SuggestionManager {
     /// List all tracked suggestions (including acted upon, for UI)
     pub fn list_all(&self, session_id: &str) -> Vec<TrackedSuggestion> {
         let suggestions = self.suggestions.read();
-        suggestions
-            .get(session_id)
-            .cloned()
-            .unwrap_or_default()
+        suggestions.get(session_id).cloned().unwrap_or_default()
     }
 
     /// List summaries for API responses
@@ -331,17 +335,23 @@ impl SuggestionManager {
     pub fn accept(&self, session_id: &str, suggestion_id: &str) -> Option<Suggestion> {
         let mut suggestions = self.suggestions.write();
         if let Some(session_sugs) = suggestions.get_mut(session_id) {
-            if let Some(ts) = session_sugs.iter_mut().find(|s| s.suggestion.id == suggestion_id) {
+            if let Some(ts) = session_sugs
+                .iter_mut()
+                .find(|s| s.suggestion.id == suggestion_id)
+            {
                 ts.feedback = SuggestionFeedback::Accepted;
                 let suggestion = ts.suggestion.clone();
-                
+
                 // Update feedback stats
                 drop(suggestions);
                 let mut stats = self.feedback_stats.write();
-                stats.entry(session_id.to_string()).or_default().record_accept(&suggestion);
+                stats
+                    .entry(session_id.to_string())
+                    .or_default()
+                    .record_accept(&suggestion);
                 drop(stats);
                 self.save();
-                
+
                 return Some(suggestion);
             }
         }
@@ -352,17 +362,23 @@ impl SuggestionManager {
     pub fn dismiss(&self, session_id: &str, suggestion_id: &str) -> bool {
         let mut suggestions = self.suggestions.write();
         if let Some(session_sugs) = suggestions.get_mut(session_id) {
-            if let Some(ts) = session_sugs.iter_mut().find(|s| s.suggestion.id == suggestion_id) {
+            if let Some(ts) = session_sugs
+                .iter_mut()
+                .find(|s| s.suggestion.id == suggestion_id)
+            {
                 ts.feedback = SuggestionFeedback::Dismissed;
                 let suggestion = ts.suggestion.clone();
-                
+
                 // Update feedback stats
                 drop(suggestions);
                 let mut stats = self.feedback_stats.write();
-                stats.entry(session_id.to_string()).or_default().record_dismiss(&suggestion);
+                stats
+                    .entry(session_id.to_string())
+                    .or_default()
+                    .record_dismiss(&suggestion);
                 drop(stats);
                 self.save();
-                
+
                 return true;
             }
         }
@@ -492,7 +508,7 @@ mod tests {
         let manager = SuggestionManager::new();
         let suggestion = create_test_suggestion();
         manager.set_suggestions("session1", vec![suggestion.clone()]);
-        
+
         let list = manager.list("session1");
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].suggestion.title, "Read file");
@@ -504,7 +520,7 @@ mod tests {
         let suggestion = create_test_suggestion();
         let id = suggestion.id.clone();
         manager.set_suggestions("session1", vec![suggestion]);
-        
+
         let accepted = manager.accept("session1", &id);
         assert!(accepted.is_some());
         assert_eq!(manager.count("session1"), 0); // Accepted removed from active list
@@ -516,10 +532,10 @@ mod tests {
         let suggestion = create_test_suggestion();
         let id = suggestion.id.clone();
         manager.set_suggestions("session1", vec![suggestion]);
-        
+
         assert!(manager.dismiss("session1", &id));
         assert_eq!(manager.count("session1"), 0);
-        
+
         // Check feedback stats
         let stats = manager.get_feedback_stats("session1");
         assert!(stats.is_dismissed(&create_test_suggestion())); // Similar suggestion should be filtered
@@ -531,7 +547,7 @@ mod tests {
         let suggestion = create_test_suggestion();
         manager.set_suggestions("session1", vec![suggestion.clone()]);
         manager.dismiss("session1", &suggestion.id);
-        
+
         // Similar suggestion should be filtered
         let similar = Suggestion::new(
             SuggestionType::Action,
@@ -541,7 +557,7 @@ mod tests {
             0.8,
         );
         assert!(manager.should_filter("session1", &similar));
-        
+
         // Different suggestion should not be filtered
         let different = Suggestion::new(
             SuggestionType::FollowUp,
@@ -566,7 +582,7 @@ mod tests {
     fn test_list_summaries() {
         let manager = SuggestionManager::new();
         manager.set_suggestions("session1", vec![create_test_suggestion()]);
-        
+
         let summaries = manager.list_summaries("session1");
         assert_eq!(summaries.len(), 1);
         assert_eq!(summaries[0].title, "Read file");
@@ -576,13 +592,13 @@ mod tests {
     #[test]
     fn test_preferred_types() {
         let manager = SuggestionManager::new();
-        
+
         let mut suggestion = create_test_suggestion();
         suggestion.suggestion_type = SuggestionType::Reminder;
         let suggestion_id = suggestion.id.clone();
         manager.set_suggestions("session1", vec![suggestion]);
         manager.accept("session1", &suggestion_id);
-        
+
         let prefs = manager.get_preferred_types("session1");
         assert_eq!(prefs[&SuggestionType::Reminder], 1.0);
     }

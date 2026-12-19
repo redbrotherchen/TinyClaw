@@ -4,11 +4,11 @@
 //! Provides visibility into agent behavior and tool usage patterns.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use parking_lot::RwLock;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -123,7 +123,11 @@ impl TurnRecord {
             } else {
                 self.user_message.clone()
             },
-            total_tokens: self.token_usage.as_ref().map(|u| u.total_tokens).unwrap_or(0),
+            total_tokens: self
+                .token_usage
+                .as_ref()
+                .map(|u| u.total_tokens)
+                .unwrap_or(0),
         }
     }
 
@@ -220,13 +224,13 @@ impl ToolStats {
         self.total_duration_ms += duration_ms;
         self.min_duration_ms = self.min_duration_ms.min(duration_ms);
         self.max_duration_ms = self.max_duration_ms.max(duration_ms);
-        
+
         // Calculate averages
         if self.total_calls > 0 {
             self.avg_duration_ms = self.total_duration_ms as f64 / self.total_calls as f64;
             self.success_rate = self.successful_calls as f64 / self.total_calls as f64;
         }
-        
+
         // Handle edge case of min
         if self.total_calls == 1 {
             self.min_duration_ms = duration_ms;
@@ -304,7 +308,10 @@ impl TurnHistoryManager {
         success: bool,
     ) -> TurnRecord {
         let mut turn = TurnRecord::new(session_id, user_message);
-        turn = turn.with_response(response).with_duration(duration_ms).with_success(success);
+        turn = turn
+            .with_response(response)
+            .with_duration(duration_ms)
+            .with_success(success);
         turn
     }
 
@@ -387,19 +394,19 @@ impl TurnHistoryManager {
     /// Create a turn history manager with persistence
     pub fn new_with_persistence<P: AsRef<std::path::Path>>(dir: P) -> crate::common::Result<Self> {
         let persist_dir = dir.as_ref().to_path_buf();
-        
+
         // Ensure directory exists
         fs::create_dir_all(&persist_dir)?;
-        
+
         let mut manager = Self {
             records: RwLock::new(HashMap::new()),
             persist_dir: Some(persist_dir),
             max_turns_per_session: 100,
         };
-        
+
         // Load existing turn history from disk
         manager.load_from_disk()?;
-        
+
         Ok(manager)
     }
 
@@ -408,10 +415,10 @@ impl TurnHistoryManager {
         let Some(dir) = &self.persist_dir else {
             return Ok(());
         };
-        
+
         let entries = fs::read_dir(dir)?;
         let mut records = self.records.write();
-        
+
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().map(|e| e == "json").unwrap_or(false) {
@@ -427,7 +434,7 @@ impl TurnHistoryManager {
                 }
             }
         }
-        
+
         tracing::info!("Loaded turn history from {:?}", dir);
         Ok(())
     }
@@ -437,7 +444,7 @@ impl TurnHistoryManager {
         let Some(dir) = &self.persist_dir else {
             return;
         };
-        
+
         let path = dir.join(format!("turns_{}.json", session_id));
         match serde_json::to_string_pretty(records) {
             Ok(json) => {
@@ -455,24 +462,24 @@ impl TurnHistoryManager {
     pub fn record(&self, turn: TurnRecord) {
         let session_id = turn.session_id.clone();
         let summary = turn.summary();
-        
+
         let mut records = self.records.write();
         let session_records = records.entry(session_id.clone()).or_default();
-        
+
         // Add the new turn
         session_records.push(turn);
-        
+
         // Trim to max size (keep most recent)
         if session_records.len() > self.max_turns_per_session {
             let remove_count = session_records.len() - self.max_turns_per_session;
             session_records.drain(0..remove_count);
         }
-        
+
         // Save to disk
         if self.persist_dir.is_some() {
             self.save_to_disk(&session_id, session_records);
         }
-        
+
         drop(records);
         tracing::debug!(
             session_id = %session_id,
@@ -496,10 +503,7 @@ impl TurnHistoryManager {
     #[allow(dead_code)]
     pub fn get_turn_records(&self, session_id: &str) -> Vec<TurnRecord> {
         let records = self.records.read();
-        records
-            .get(session_id)
-            .cloned()
-            .unwrap_or_default()
+        records.get(session_id).cloned().unwrap_or_default()
     }
 
     /// Get a specific turn by ID
@@ -517,10 +521,10 @@ impl TurnHistoryManager {
             .values()
             .flat_map(|r| r.iter().map(|t| t.summary()))
             .collect();
-        
+
         // Sort by creation time (most recent first)
         all_turns.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        
+
         // Limit results
         all_turns.into_iter().take(limit).collect()
     }
@@ -540,76 +544,85 @@ impl TurnHistoryManager {
     #[allow(dead_code)]
     pub fn get_sessions_with_turns(&self) -> Vec<String> {
         let records = self.records.read();
-        records
-            .keys()
-            .cloned()
-            .collect()
+        records.keys().cloned().collect()
     }
 
     /// Get aggregated statistics
     pub fn get_stats(&self) -> TurnStats {
         let records = self.records.read();
         let mut stats = TurnStats::default();
-        
+
         for (session_id, turns) in records.iter() {
-            stats.turns_by_session.insert(session_id.clone(), turns.len() as u64);
+            stats
+                .turns_by_session
+                .insert(session_id.clone(), turns.len() as u64);
             stats.total_turns += turns.len() as u64;
-            
+
             for turn in turns {
                 stats.total_tools += turn.tools.len() as u64;
                 stats.successful_tools += turn.tools.iter().filter(|t| t.success).count() as u64;
                 stats.avg_duration_ms += turn.duration_ms as f64;
-                
+
                 // Track token usage
                 if let Some(ref usage) = turn.token_usage {
                     stats.total_tokens += usage.total_tokens as u64;
                 }
-                
+
                 for tool in &turn.tools {
                     *stats.tools_by_name.entry(tool.name.clone()).or_insert(0) += 1;
                 }
             }
         }
-        
+
         if stats.total_turns > 0 {
             stats.avg_duration_ms /= stats.total_turns as f64;
             stats.avg_tokens = stats.total_tokens as f64 / stats.total_turns as f64;
         }
-        
+
         // Calculate tool success rate
         if stats.total_tools > 0 {
             stats.tool_success_rate = stats.successful_tools as f64 / stats.total_tools as f64;
         }
-        
+
         stats
     }
 
     /// Get statistics grouped by time period
     pub fn get_stats_by_period(&self, period: StatsPeriod, limit: usize) -> TurnStats {
         use chrono::{Duration, Timelike};
-        
+
         let records = self.records.read();
         let now = chrono::Utc::now();
-        
+
         // Calculate the start time based on period
-        let (start_time, _duration, formatter): (chrono::DateTime<chrono::Utc>, Duration, &dyn Fn(chrono::DateTime<chrono::Utc>) -> String) = match period {
+        let (start_time, _duration, formatter): (
+            chrono::DateTime<chrono::Utc>,
+            Duration,
+            &dyn Fn(chrono::DateTime<chrono::Utc>) -> String,
+        ) = match period {
             StatsPeriod::Hourly => {
                 let start = now - Duration::hours(limit as i64);
-                (start, Duration::hours(1), &|dt| format!("{:02}:00", dt.hour()))
+                (start, Duration::hours(1), &|dt| {
+                    format!("{:02}:00", dt.hour())
+                })
             }
             StatsPeriod::Daily => {
                 let start = now - Duration::days(limit as i64);
-                (start, Duration::days(1), &|dt| dt.format("%m-%d").to_string())
+                (start, Duration::days(1), &|dt| {
+                    dt.format("%m-%d").to_string()
+                })
             }
             StatsPeriod::Weekly => {
                 let start = now - Duration::weeks(limit as i64);
-                (start, Duration::weeks(1), &|dt| dt.format("%Y-W%W").to_string())
+                (start, Duration::weeks(1), &|dt| {
+                    dt.format("%Y-W%W").to_string()
+                })
             }
         };
-        
+
         // Group turns by period
         let mut period_map: HashMap<String, PeriodStat> = HashMap::new();
-        
+
         for turns in records.values() {
             for turn in turns {
                 if turn.created_at >= start_time {
@@ -622,7 +635,7 @@ impl TurnHistoryManager {
                         tools: 0,
                         avg_duration_ms: 0.0,
                     });
-                    
+
                     entry.turns += 1;
                     if turn.success {
                         entry.successful += 1;
@@ -632,7 +645,7 @@ impl TurnHistoryManager {
                 }
             }
         }
-        
+
         // Calculate averages and sort by timestamp
         let mut period_stats: Vec<PeriodStat> = period_map.into_values().collect();
         for stat in &mut period_stats {
@@ -641,10 +654,10 @@ impl TurnHistoryManager {
             }
         }
         period_stats.sort_by_key(|s| s.timestamp);
-        
+
         // Limit results
         period_stats.truncate(limit);
-        
+
         TurnStats {
             period_stats,
             ..Default::default()
@@ -654,13 +667,13 @@ impl TurnHistoryManager {
     /// Get per-tool performance statistics
     pub fn get_tool_stats(&self) -> ToolPerformanceStats {
         let records = self.records.read();
-        
+
         // Aggregate tool stats by tool name
         let mut tool_stats_map: HashMap<String, ToolStats> = HashMap::new();
         let mut total_executions: u64 = 0;
         let mut total_successful: u64 = 0;
         let mut total_duration_ms: u64 = 0;
-        
+
         for turn in records.values().flatten() {
             for tool in &turn.tools {
                 total_executions += 1;
@@ -668,31 +681,31 @@ impl TurnHistoryManager {
                 if tool.success {
                     total_successful += 1;
                 }
-                
+
                 tool_stats_map
                     .entry(tool.name.clone())
                     .or_insert_with(|| ToolStats::new(tool.name.clone()))
                     .record_execution(tool.duration_ms, tool.success);
             }
         }
-        
+
         // Sort by total_calls descending
         let mut tools: Vec<ToolStats> = tool_stats_map.into_values().collect();
         tools.sort_by(|a, b| b.total_calls.cmp(&a.total_calls));
-        
+
         // Calculate overall stats
         let overall_success_rate = if total_executions > 0 {
             total_successful as f64 / total_executions as f64
         } else {
             0.0
         };
-        
+
         let avg_execution_ms = if total_executions > 0 {
             total_duration_ms as f64 / total_executions as f64
         } else {
             0.0
         };
-        
+
         ToolPerformanceStats {
             tools,
             total_executions,
@@ -706,7 +719,7 @@ impl TurnHistoryManager {
     pub fn clear_session(&self, session_id: &str) {
         let mut records = self.records.write();
         records.remove(session_id);
-        
+
         // Delete from disk
         if let Some(dir) = &self.persist_dir {
             let path = dir.join(format!("turns_{}.json", session_id));
@@ -719,7 +732,7 @@ impl TurnHistoryManager {
     pub fn clear_all(&self) {
         let mut records = self.records.write();
         records.clear();
-        
+
         // Delete all files from disk
         if let Some(dir) = &self.persist_dir {
             if let Ok(entries) = fs::read_dir(dir) {
@@ -755,12 +768,14 @@ mod tests {
             success: true,
             duration_ms: 45,
         });
-        turn = turn.with_response("I found 2 files: file1.txt and file2.txt").with_duration(150);
+        turn = turn
+            .with_response("I found 2 files: file1.txt and file2.txt")
+            .with_duration(150);
 
         assert_eq!(turn.session_id, "session-1");
         assert_eq!(turn.tools.len(), 1);
         assert!(turn.success);
-        
+
         let summary = turn.summary();
         assert_eq!(summary.tool_count, 1);
         assert_eq!(summary.successful_tools, 1);
@@ -769,16 +784,16 @@ mod tests {
     #[test]
     fn test_turn_history_manager() {
         let manager = TurnHistoryManager::new();
-        
+
         let turn = TurnRecord::new("session-1", "Hello")
             .with_response("Hi there!")
             .with_duration(100);
-        
+
         manager.record(turn);
-        
+
         let turns = manager.get_turns("session-1");
         assert_eq!(turns.len(), 1);
-        
+
         let stats = manager.get_stats();
         assert_eq!(stats.total_turns, 1);
     }
@@ -787,13 +802,13 @@ mod tests {
     fn test_turn_history_persistence() {
         let dir = tempdir().unwrap();
         let manager = TurnHistoryManager::new_with_persistence(dir.path()).unwrap();
-        
+
         let turn = TurnRecord::new("session-1", "Test message")
             .with_response("Test response")
             .with_duration(50);
-        
+
         manager.record(turn);
-        
+
         // Create a new manager to test loading
         let manager2 = TurnHistoryManager::new_with_persistence(dir.path()).unwrap();
         let turns = manager2.get_turns("session-1");
@@ -803,7 +818,7 @@ mod tests {
     #[test]
     fn test_turn_stats() {
         let manager = TurnHistoryManager::new();
-        
+
         // Add multiple turns
         for i in 0..3 {
             let mut turn = TurnRecord::new("session-1", format!("Message {}", i));
@@ -817,7 +832,7 @@ mod tests {
             turn = turn.with_response("Done").with_duration(100);
             manager.record(turn);
         }
-        
+
         let stats = manager.get_stats();
         assert_eq!(stats.total_turns, 3);
         assert_eq!(stats.total_tools, 3);
@@ -829,14 +844,14 @@ mod tests {
     fn test_max_turns_per_session() {
         let mut manager = TurnHistoryManager::new();
         manager.max_turns_per_session = 5;
-        
+
         for i in 0..10 {
             let turn = TurnRecord::new("session-1", format!("Message {}", i))
                 .with_response(&format!("Response {}", i))
                 .with_duration(100);
             manager.record(turn);
         }
-        
+
         let turns = manager.get_turns("session-1");
         assert_eq!(turns.len(), 5);
     }
@@ -844,7 +859,7 @@ mod tests {
     #[test]
     fn test_tool_stats_recording() {
         let mut stats = ToolStats::new("read_file".to_string());
-        
+
         // Record successful execution
         stats.record_execution(50, true);
         assert_eq!(stats.total_calls, 1);
@@ -853,7 +868,7 @@ mod tests {
         assert!((stats.avg_duration_ms - 50.0).abs() < 0.001);
         assert_eq!(stats.min_duration_ms, 50);
         assert_eq!(stats.max_duration_ms, 50);
-        
+
         // Record failed execution
         stats.record_execution(100, false);
         assert_eq!(stats.total_calls, 2);
@@ -875,7 +890,7 @@ mod tests {
     #[test]
     fn test_get_tool_stats() {
         let manager = TurnHistoryManager::new();
-        
+
         // Add turns with different tools
         let mut turn1 = TurnRecord::new("session-1", "Read a file");
         turn1.add_tool(ToolExecution {
@@ -887,7 +902,7 @@ mod tests {
         });
         turn1 = turn1.with_response("File content").with_duration(100);
         manager.record(turn1);
-        
+
         let mut turn2 = TurnRecord::new("session-1", "Write a file");
         turn2.add_tool(ToolExecution {
             name: "write_file".to_string(),
@@ -905,22 +920,30 @@ mod tests {
         });
         turn2 = turn2.with_response("Done").with_duration(300);
         manager.record(turn2);
-        
+
         let tool_stats = manager.get_tool_stats();
-        
+
         // Should have 2 tools: read_file (2 calls) and write_file (1 call)
         assert_eq!(tool_stats.total_executions, 3);
         assert!((tool_stats.overall_success_rate - 0.666).abs() < 0.01); // 2/3 successful
-        
-        let read_file_stats = tool_stats.tools.iter().find(|t| t.tool_name == "read_file").unwrap();
+
+        let read_file_stats = tool_stats
+            .tools
+            .iter()
+            .find(|t| t.tool_name == "read_file")
+            .unwrap();
         assert_eq!(read_file_stats.total_calls, 2);
         assert_eq!(read_file_stats.successful_calls, 1);
         assert!((read_file_stats.success_rate - 0.5).abs() < 0.001);
         assert!((read_file_stats.avg_duration_ms - 125.0).abs() < 0.001); // (50+200)/2
         assert_eq!(read_file_stats.min_duration_ms, 50);
         assert_eq!(read_file_stats.max_duration_ms, 200);
-        
-        let write_file_stats = tool_stats.tools.iter().find(|t| t.tool_name == "write_file").unwrap();
+
+        let write_file_stats = tool_stats
+            .tools
+            .iter()
+            .find(|t| t.tool_name == "write_file")
+            .unwrap();
         assert_eq!(write_file_stats.total_calls, 1);
         assert_eq!(write_file_stats.successful_calls, 1);
         assert!((write_file_stats.success_rate - 1.0).abs() < 0.001);
@@ -930,7 +953,7 @@ mod tests {
     #[test]
     fn test_tool_stats_sorted_by_usage() {
         let manager = TurnHistoryManager::new();
-        
+
         // Add multiple tools with different usage counts
         for i in 0..5 {
             let mut turn = TurnRecord::new("session-1", format!("Turn {}", i));
@@ -944,7 +967,7 @@ mod tests {
             turn = turn.with_response("Found").with_duration(50);
             manager.record(turn);
         }
-        
+
         for i in 0..3 {
             let mut turn = TurnRecord::new("session-1", format!("Turn2 {}", i));
             turn.add_tool(ToolExecution {
@@ -957,9 +980,9 @@ mod tests {
             turn = turn.with_response("Read").with_duration(60);
             manager.record(turn);
         }
-        
+
         let tool_stats = manager.get_tool_stats();
-        
+
         // Should be sorted by total_calls descending
         assert_eq!(tool_stats.tools.len(), 2);
         assert_eq!(tool_stats.tools[0].tool_name, "grep"); // 5 calls

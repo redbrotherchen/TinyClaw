@@ -1,13 +1,13 @@
 //! Event system module
 
-use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
 use crate::agent::scheduled_task::ScheduledTaskSummary;
-use crate::agent::turn_log::{TurnLogEntry, TurnLogSummary};
-use crate::agent::task::TaskSummary;
 use crate::agent::skill_recommender::SkillRecommendation;
 use crate::agent::suggestion::Suggestion;
+use crate::agent::task::TaskSummary;
+use crate::agent::turn_log::{TurnLogEntry, TurnLogSummary};
 use crate::agent::turn_summary::ToolExecutionSummary;
+use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
 
 /// Tool call info for action plan preview
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,17 +26,12 @@ pub struct ToolCallPreview {
 pub enum Event {
     /// Turn started (agent beginning to process a message)
     #[serde(rename = "turn.started")]
-    TurnStarted {
-        session_id: String,
-        message: String,
-    },
-    
+    TurnStarted { session_id: String, message: String },
+
     /// Agent is thinking
     #[serde(rename = "turn.thinking")]
-    TurnThinking {
-        session_id: String,
-    },
-    
+    TurnThinking { session_id: String },
+
     /// Turn completed
     #[serde(rename = "turn.ended")]
     TurnEnded {
@@ -44,7 +39,7 @@ pub enum Event {
         turn_id: String,
         response: String,
     },
-    
+
     /// Turn token usage - emitted after a turn completes with token usage info
     #[serde(rename = "turn.usage")]
     TurnUsage {
@@ -53,7 +48,7 @@ pub enum Event {
         output_tokens: u32,
         total_tokens: u32,
     },
-    
+
     /// Context was summarized - emitted when AI summarizes conversation history
     #[serde(rename = "context.summarized")]
     ContextSummarized {
@@ -67,7 +62,7 @@ pub enum Event {
         /// Compression ratio (summary_tokens / original_tokens)
         compression_ratio: f32,
     },
-    
+
     /// Turn summary - concise summary of what was accomplished in the turn
     #[serde(rename = "turn.summary")]
     TurnSummary {
@@ -80,13 +75,11 @@ pub enum Event {
         accomplishment: String,
         affected_resources: Vec<String>,
     },
-    
+
     /// Turn was cancelled
     #[serde(rename = "turn.cancelled")]
-    TurnCancelled {
-        session_id: String,
-    },
-    
+    TurnCancelled { session_id: String },
+
     /// Assistant sent text
     #[serde(rename = "assistant.text")]
     AssistantText {
@@ -94,14 +87,11 @@ pub enum Event {
         turn_id: String,
         text: String,
     },
-    
+
     /// Assistant is sending partial/streaming text (incremental update)
     #[serde(rename = "assistant.partial")]
-    AssistantPartial {
-        session_id: String,
-        text: String,
-    },
-    
+    AssistantPartial { session_id: String, text: String },
+
     /// Assistant used a tool
     #[serde(rename = "assistant.tool_use")]
     AssistantToolUse {
@@ -109,14 +99,14 @@ pub enum Event {
         tool: String,
         input: serde_json::Value,
     },
-    
+
     /// Action plan preview - shows all planned tool calls before execution
     #[serde(rename = "action.plan_preview")]
     ActionPlanPreview {
         session_id: String,
         tools: Vec<ToolCallPreview>,
     },
-    
+
     /// Action plan confirmation request - agent waiting for user to confirm tool execution
     /// This indicates the agent has planned tools and is waiting for confirmation.
     /// The client should call session.confirm_action to confirm or cancel.
@@ -126,7 +116,7 @@ pub enum Event {
         plan_id: String,
         tools: Vec<ToolCallPreview>,
     },
-    
+
     /// Tool result
     #[serde(rename = "tool_result")]
     ToolResult {
@@ -151,16 +141,11 @@ pub enum Event {
 
     /// Session created
     #[serde(rename = "session.created")]
-    SessionCreated {
-        session_id: String,
-        kind: String,
-    },
+    SessionCreated { session_id: String, kind: String },
 
     /// Session ended
     #[serde(rename = "session.ended")]
-    SessionEnded {
-        session_id: String,
-    },
+    SessionEnded { session_id: String },
 
     /// Task created
     #[serde(rename = "task.created")]
@@ -171,9 +156,7 @@ pub enum Event {
 
     /// Task started
     #[serde(rename = "task.started")]
-    TaskStarted {
-        task_id: String,
-    },
+    TaskStarted { task_id: String },
 
     /// Task progress update
     #[serde(rename = "task.progress")]
@@ -186,23 +169,15 @@ pub enum Event {
 
     /// Task completed successfully
     #[serde(rename = "task.completed")]
-    TaskCompleted {
-        task_id: String,
-        result: String,
-    },
+    TaskCompleted { task_id: String, result: String },
 
     /// Task failed
     #[serde(rename = "task.failed")]
-    TaskFailed {
-        task_id: String,
-        error: String,
-    },
+    TaskFailed { task_id: String, error: String },
 
     /// Task cancelled
     #[serde(rename = "task.cancelled")]
-    TaskCancelled {
-        task_id: String,
-    },
+    TaskCancelled { task_id: String },
 
     /// Scheduled task created
     #[serde(rename = "scheduled.created")]
@@ -223,22 +198,15 @@ pub enum Event {
 
     /// Scheduled task failed to start
     #[serde(rename = "scheduled.failed")]
-    ScheduledTaskFailed {
-        schedule_id: String,
-        error: String,
-    },
+    ScheduledTaskFailed { schedule_id: String, error: String },
 
     /// Scheduled task updated (pause/resume/enable/disable)
     #[serde(rename = "scheduled.updated")]
-    ScheduledTaskUpdated {
-        schedule_id: String,
-    },
+    ScheduledTaskUpdated { schedule_id: String },
 
     /// Scheduled task deleted
     #[serde(rename = "scheduled.deleted")]
-    ScheduledTaskDeleted {
-        schedule_id: String,
-    },
+    ScheduledTaskDeleted { schedule_id: String },
 
     /// Suggestions generated for a session
     #[serde(rename = "suggestion.generated")]
@@ -246,7 +214,7 @@ pub enum Event {
         session_id: String,
         suggestions: Vec<Suggestion>,
     },
-    
+
     /// Suggestion was accepted by user
     #[serde(rename = "suggestion.accepted")]
     SuggestionAccepted {
@@ -254,46 +222,37 @@ pub enum Event {
         suggestion_id: String,
         suggestion_type: String,
     },
-    
+
     /// Suggestion was dismissed by user
     #[serde(rename = "suggestion.dismissed")]
     SuggestionDismissed {
         session_id: String,
         suggestion_id: String,
     },
-    
+
     /// Skill was recommended based on conversation context
     #[serde(rename = "skill.recommended")]
     SkillRecommended {
         session_id: String,
         recommendations: Vec<SkillRecommendation>,
     },
-    
+
     /// Error occurred
     #[serde(rename = "error")]
-    Error {
-        session_id: String,
-        message: String,
-    },
-    
+    Error { session_id: String, message: String },
+
     /// Status update
     #[serde(rename = "status")]
-    Status {
-        message: String,
-    },
-    
+    Status { message: String },
+
     /// Heartbeat to keep connections alive
     #[serde(rename = "heartbeat")]
-    Heartbeat {
-        timestamp: i64,
-    },
-    
+    Heartbeat { timestamp: i64 },
+
     /// Action plan was denied by user (confirmation timeout or explicit denial)
     #[serde(rename = "action.denied")]
-    ActionDenied {
-        session_id: String,
-    },
-    
+    ActionDenied { session_id: String },
+
     /// Agent self-evaluation completed after a turn
     #[serde(rename = "agent.self_evaluation")]
     SelfEvaluation {
@@ -304,7 +263,7 @@ pub enum Event {
         strengths: Vec<String>,
         weaknesses: Vec<String>,
     },
-    
+
     /// Session quality analysis updated (periodic or after turn)
     #[serde(rename = "session.quality")]
     SessionQuality {
@@ -317,7 +276,7 @@ pub enum Event {
         issue_count: usize,
         suggestions: Vec<String>,
     },
-    
+
     /// Execution safety warning - approaching limit
     #[serde(rename = "execution.warning")]
     ExecutionSafetyWarning {
@@ -326,7 +285,7 @@ pub enum Event {
         max_turns: usize,
         warning_threshold: usize,
     },
-    
+
     /// Execution safety halted - limit reached
     #[serde(rename = "execution.halted")]
     ExecutionSafetyHalted {
@@ -334,7 +293,7 @@ pub enum Event {
         consecutive_turns: usize,
         action_taken: String,
     },
-    
+
     /// Performance insights generated - actionable recommendations for agent improvement
     #[serde(rename = "agent.performance_insights")]
     PerformanceInsights {
@@ -348,7 +307,7 @@ pub enum Event {
         /// Turns analyzed
         turns_analyzed: u64,
     },
-    
+
     /// Context health updated - periodic or after compression events
     #[serde(rename = "context.health")]
     ContextHealth {
@@ -370,7 +329,7 @@ pub enum Event {
         /// Recommendations count
         recommendations_count: usize,
     },
-    
+
     /// Urgent context advice - high severity advice that needs immediate attention
     #[serde(rename = "context.urgent_advice")]
     UrgentContextAdvice {

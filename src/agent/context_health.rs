@@ -5,9 +5,9 @@
 //! and provides actionable recommendations for optimizing context usage.
 
 use chrono::{DateTime, Utc};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-use parking_lot::RwLock;
 
 /// Health status levels for context
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,7 +213,8 @@ impl ContextHealthMonitor {
 
     /// Get available context tokens (accounting for output reservation)
     pub fn available_tokens(&self) -> usize {
-        self.max_context_tokens.saturating_sub(self.reserved_output_tokens)
+        self.max_context_tokens
+            .saturating_sub(self.reserved_output_tokens)
     }
 
     /// Update composition after a turn
@@ -238,20 +239,20 @@ impl ContextHealthMonitor {
     pub fn record_turn(&self) {
         let prev = self.prev_composition.read();
         let current = self.current_composition.read();
-        
+
         let mut stats = self.stats.write();
         stats.total_turns += 1;
-        
+
         // Auto-detect compression: if history tokens decreased significantly
         if let Some(ref prev_comp) = *prev {
             let reduction = prev_comp.history_tokens as f32 - current.history_tokens as f32;
             let threshold = prev_comp.history_tokens as f32 * 0.15; // 15% reduction threshold
-            
+
             if reduction > threshold && reduction > 1000.0 {
                 // Compression detected - history reduced by more than 20% and 1000 tokens
                 stats.truncation_count += 1;
                 stats.total_tokens_saved += reduction as usize;
-                
+
                 // Add compression event
                 let compression_ratio = if prev_comp.history_tokens > 0 {
                     (reduction / prev_comp.history_tokens as f32).min(1.0)
@@ -259,7 +260,7 @@ impl ContextHealthMonitor {
                     0.0
                 };
                 drop(stats); // Release lock before updating events
-                
+
                 let mut events = self.recent_events.write();
                 if events.len() >= MAX_EVENT_HISTORY {
                     events.pop_front();
@@ -289,7 +290,8 @@ impl ContextHealthMonitor {
         let events = self.recent_events.read();
 
         let health_level = self.calculate_health_level(composition.utilization_pct);
-        let health_score = self.calculate_health_score(&health_level, &stats, composition.utilization_pct);
+        let health_score =
+            self.calculate_health_score(&health_level, &stats, composition.utilization_pct);
         let recommendations = self.generate_recommendations(&health_level, &stats, &composition);
 
         ContextHealthReport {
@@ -317,7 +319,12 @@ impl ContextHealthMonitor {
     }
 
     /// Calculate overall health score (0-100)
-    fn calculate_health_score(&self, level: &ContextHealthLevel, stats: &ContextHealthStats, utilization_pct: f32) -> u8 {
+    fn calculate_health_score(
+        &self,
+        level: &ContextHealthLevel,
+        stats: &ContextHealthStats,
+        utilization_pct: f32,
+    ) -> u8 {
         // Base score from level
         let base_score: u8 = match level {
             ContextHealthLevel::Healthy => 100,
@@ -328,7 +335,8 @@ impl ContextHealthMonitor {
 
         // Deduct for frequent compressions
         let compression_penalty: u8 = if stats.total_turns > 0 {
-            let compression_rate = (stats.truncation_count + stats.summarization_count) as f32 / stats.total_turns as f32;
+            let compression_rate = (stats.truncation_count + stats.summarization_count) as f32
+                / stats.total_turns as f32;
             (compression_rate * 30.0) as u8
         } else {
             0
@@ -341,11 +349,18 @@ impl ContextHealthMonitor {
             0
         };
 
-        base_score.saturating_sub(compression_penalty).saturating_sub(utilization_penalty)
+        base_score
+            .saturating_sub(compression_penalty)
+            .saturating_sub(utilization_penalty)
     }
 
     /// Generate actionable recommendations
-    fn generate_recommendations(&self, _level: &ContextHealthLevel, stats: &ContextHealthStats, composition: &ContextComposition) -> Vec<HealthRecommendation> {
+    fn generate_recommendations(
+        &self,
+        _level: &ContextHealthLevel,
+        stats: &ContextHealthStats,
+        composition: &ContextComposition,
+    ) -> Vec<HealthRecommendation> {
         let mut recommendations = Vec::new();
         let mut next_id = 1;
 
@@ -357,7 +372,10 @@ impl ContextHealthMonitor {
                 category: "Context Usage".to_string(),
                 priority: 5,
                 title: "上下文使用率过高".to_string(),
-                description: format!("当前上下文使用率达到 {:.1}%，接近容量限制", composition.utilization_pct),
+                description: format!(
+                    "当前上下文使用率达到 {:.1}%，接近容量限制",
+                    composition.utilization_pct
+                ),
                 suggestion: "考虑启用上下文摘要功能或开启AI摘要来压缩历史对话".to_string(),
                 potential_savings: Some(potential),
             });
@@ -366,15 +384,20 @@ impl ContextHealthMonitor {
 
         // Frequent truncation recommendation
         if stats.total_turns > 5 {
-            let compression_rate = (stats.truncation_count + stats.summarization_count) as f32 / stats.total_turns as f32;
+            let compression_rate = (stats.truncation_count + stats.summarization_count) as f32
+                / stats.total_turns as f32;
             if compression_rate > 0.3 {
                 recommendations.push(HealthRecommendation {
                     id: format!("rec-{}", next_id),
                     category: "Compression".to_string(),
                     priority: 4,
                     title: "压缩事件频繁".to_string(),
-                    description: format!(" {:.0}% 的对话轮次触发了上下文压缩", compression_rate * 100.0),
-                    suggestion: "增加 token 阈值以减少压缩频率，或使用 AI 摘要替代简单截断".to_string(),
+                    description: format!(
+                        " {:.0}% 的对话轮次触发了上下文压缩",
+                        compression_rate * 100.0
+                    ),
+                    suggestion: "增加 token 阈值以减少压缩频率，或使用 AI 摘要替代简单截断"
+                        .to_string(),
                     potential_savings: None,
                 });
                 next_id += 1;
@@ -455,22 +478,34 @@ mod tests {
     fn test_health_level_calculation() {
         let monitor = ContextHealthMonitor::new(180_000, 4000);
 
-        assert_eq!(monitor.calculate_health_level(30.0), ContextHealthLevel::Healthy);
-        assert_eq!(monitor.calculate_health_level(60.0), ContextHealthLevel::Warning);
-        assert_eq!(monitor.calculate_health_level(85.0), ContextHealthLevel::Critical);
-        assert_eq!(monitor.calculate_health_level(97.0), ContextHealthLevel::Emergency);
+        assert_eq!(
+            monitor.calculate_health_level(30.0),
+            ContextHealthLevel::Healthy
+        );
+        assert_eq!(
+            monitor.calculate_health_level(60.0),
+            ContextHealthLevel::Warning
+        );
+        assert_eq!(
+            monitor.calculate_health_level(85.0),
+            ContextHealthLevel::Critical
+        );
+        assert_eq!(
+            monitor.calculate_health_level(97.0),
+            ContextHealthLevel::Emergency
+        );
     }
 
     #[test]
     fn test_auto_truncation_detection() {
         // Test that record_turn auto-detects compression from composition changes
         let monitor = ContextHealthMonitor::default();
-        
+
         // First composition (before compression)
         let composition_before = ContextComposition {
             system_prompt_tokens: 1000,
             skills_tokens: 500,
-            history_tokens: 10000,  // High history tokens
+            history_tokens: 10000, // High history tokens
             memory_tokens: 300,
             notes_tokens: 100,
             total_tokens: 11900,
@@ -478,12 +513,12 @@ mod tests {
             utilization_pct: 6.8,
         };
         monitor.update_composition(composition_before);
-        
+
         // Second composition (after truncation - significantly reduced)
         let composition_after = ContextComposition {
             system_prompt_tokens: 1000,
             skills_tokens: 500,
-            history_tokens: 6000,  // Significantly reduced (>20% reduction)
+            history_tokens: 6000, // Significantly reduced (>20% reduction)
             memory_tokens: 300,
             notes_tokens: 100,
             total_tokens: 7900,
@@ -491,7 +526,7 @@ mod tests {
             utilization_pct: 4.5,
         };
         monitor.update_composition(composition_after);
-        
+
         // record_turn should auto-detect the truncation
         monitor.record_turn();
 
@@ -505,12 +540,12 @@ mod tests {
     fn test_auto_summarization_detection() {
         // Test auto-detection of aggressive compression (like summarization)
         let monitor = ContextHealthMonitor::default();
-        
+
         // Large history before summarization
         let composition_before = ContextComposition {
             system_prompt_tokens: 5000,
             skills_tokens: 3000,
-            history_tokens: 50000,  // Very large
+            history_tokens: 50000, // Very large
             memory_tokens: 1000,
             notes_tokens: 500,
             total_tokens: 59500,
@@ -518,12 +553,12 @@ mod tests {
             utilization_pct: 33.8,
         };
         monitor.update_composition(composition_before);
-        
+
         // Much smaller after summarization
         let composition_after = ContextComposition {
             system_prompt_tokens: 5000,
             skills_tokens: 3000,
-            history_tokens: 3000,  // Massive reduction (>20%)
+            history_tokens: 3000, // Massive reduction (>20%)
             memory_tokens: 1000,
             notes_tokens: 500,
             total_tokens: 9500,
@@ -531,7 +566,7 @@ mod tests {
             utilization_pct: 5.4,
         };
         monitor.update_composition(composition_after);
-        
+
         monitor.record_turn();
 
         let report = monitor.generate_report();
@@ -563,7 +598,7 @@ mod tests {
     #[test]
     fn test_generate_report() {
         let monitor = ContextHealthMonitor::default();
-        
+
         // First composition (before compression)
         let composition_before = ContextComposition {
             system_prompt_tokens: 5000,
@@ -576,12 +611,12 @@ mod tests {
             utilization_pct: 51.4,
         };
         monitor.update_composition(composition_before);
-        
+
         // Second composition (after truncation)
         let composition_after = ContextComposition {
             system_prompt_tokens: 5000,
             skills_tokens: 3000,
-            history_tokens: 65000,  // Reduced by 15000 (>1000 threshold)
+            history_tokens: 65000, // Reduced by 15000 (>1000 threshold)
             memory_tokens: 2000,
             notes_tokens: 500,
             total_tokens: 75500,
@@ -601,7 +636,7 @@ mod tests {
     #[test]
     fn test_recommendations_sorting() {
         let monitor = ContextHealthMonitor::default();
-        
+
         let composition_before = ContextComposition {
             system_prompt_tokens: 5000,
             skills_tokens: 3000,
@@ -613,7 +648,7 @@ mod tests {
             utilization_pct: 51.4,
         };
         monitor.update_composition(composition_before);
-        
+
         let composition_after = ContextComposition {
             system_prompt_tokens: 5000,
             skills_tokens: 3000,
@@ -630,7 +665,14 @@ mod tests {
         let report = monitor.generate_report();
         // First recommendation should be highest priority
         if !report.recommendations.is_empty() {
-            assert!(report.recommendations[0].priority >= report.recommendations.last().map(|r| r.priority).unwrap_or(0));
+            assert!(
+                report.recommendations[0].priority
+                    >= report
+                        .recommendations
+                        .last()
+                        .map(|r| r.priority)
+                        .unwrap_or(0)
+            );
         }
     }
 
@@ -643,7 +685,7 @@ mod tests {
             let composition_before = ContextComposition {
                 system_prompt_tokens: 1000,
                 skills_tokens: 500,
-                history_tokens: 2500 + i * 100,  // Start higher to ensure reduction > 1000
+                history_tokens: 2500 + i * 100, // Start higher to ensure reduction > 1000
                 memory_tokens: 300,
                 notes_tokens: 100,
                 total_tokens: 4400 + i * 100,
@@ -651,11 +693,11 @@ mod tests {
                 utilization_pct: 2.5 + (i as f32) * 0.05,
             };
             monitor.update_composition(composition_before);
-            
+
             let composition_after = ContextComposition {
                 system_prompt_tokens: 1000,
                 skills_tokens: 500,
-                history_tokens: 1000 + i * 50,  // At least 1500 reduction (>1000 threshold)
+                history_tokens: 1000 + i * 50, // At least 1500 reduction (>1000 threshold)
                 memory_tokens: 300,
                 notes_tokens: 100,
                 total_tokens: 2900 + i * 50,
@@ -675,7 +717,7 @@ mod tests {
     #[test]
     fn test_health_score_deduction() {
         let monitor = ContextHealthMonitor::default();
-        
+
         // Good case: low utilization, no compressions
         let composition = ContextComposition {
             system_prompt_tokens: 1000,
@@ -688,8 +730,8 @@ mod tests {
             utilization_pct: 2.2,
         };
         monitor.update_composition(composition);
-        monitor.record_turn();  // No compression detected (not a significant reduction)
-        
+        monitor.record_turn(); // No compression detected (not a significant reduction)
+
         let report = monitor.generate_report();
         assert!(report.health_score >= 90);
     }

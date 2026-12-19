@@ -1,0 +1,16 @@
+{
+  "gateway": {
+    "bind": "127.0.0.1:18790",
+    "verbose": false,
+    "dataDir": null
+  },
+  "agent": {
+    "model": "anthropic/claude-sonnet-4-20250514",
+    "apiKey": "",
+    "apiBase": "https://api.anthropic.com",
+    "workspace": null
+  },
+  "tools": {
+    "execEnabled": true
+  }
+}

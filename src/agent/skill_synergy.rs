@@ -14,8 +14,8 @@ use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::path::Path;
+use std::sync::Arc;
 use tracing::info;
 
 /// Statistics for a pair of skills used together
@@ -64,10 +64,16 @@ impl SkillPairStats {
     }
 
     /// Record a co-activation
-    pub fn record_co_activation(&mut self, success: bool, a_success: bool, b_success: bool, had_accomplishment: bool) {
+    pub fn record_co_activation(
+        &mut self,
+        success: bool,
+        a_success: bool,
+        b_success: bool,
+        had_accomplishment: bool,
+    ) {
         self.co_activations += 1;
         let now = Utc::now();
-        
+
         if self.first_seen.is_none() {
             self.first_seen = Some(now);
         }
@@ -110,11 +116,15 @@ impl SynergyPattern {
     /// Get description of this pattern
     pub fn description(&self) -> &'static str {
         match self {
-            SynergyPattern::HighlySynergistic => "These skills significantly boost each other's effectiveness",
+            SynergyPattern::HighlySynergistic => {
+                "These skills significantly boost each other's effectiveness"
+            }
             SynergyPattern::Synergistic => "These skills tend to work well together",
             SynergyPattern::Neutral => "Combined use has neutral impact on effectiveness",
             SynergyPattern::Antagonistic => "These skills may interfere with each other",
-            SynergyPattern::HighlyAntagonistic => "These skills significantly hurt each other's effectiveness",
+            SynergyPattern::HighlyAntagonistic => {
+                "These skills significantly hurt each other's effectiveness"
+            }
             SynergyPattern::InsufficientData => "Not enough data to determine synergy",
         }
     }
@@ -163,7 +173,7 @@ impl SynergyScore {
         skill_b_individual_rate: f32,
     ) -> Self {
         let co_occurrences = pair.co_activations;
-        
+
         // Not enough data
         if co_occurrences < 3 {
             return Self {
@@ -181,7 +191,7 @@ impl SynergyScore {
 
         // Expected rate if independent (product of individual rates)
         let expected = skill_a_individual_rate * skill_b_individual_rate;
-        
+
         // Lift: actual vs expected
         let lift = if expected > 0.0 {
             pair.co_success_rate / expected
@@ -334,12 +344,15 @@ impl SkillSynergyAnalyzer {
             min_co_occurrences: 3,
         };
         let arc = Arc::new(analyzer);
-        
+
         if let Err(e) = arc.load() {
             tracing::warn!("Failed to load skill synergy data: {}", e);
         }
-        
-        info!("Skill synergy analyzer initialized with persistence: {}", persist_path);
+
+        info!(
+            "Skill synergy analyzer initialized with persistence: {}",
+            persist_path
+        );
         arc
     }
 
@@ -375,9 +388,9 @@ impl SkillSynergyAnalyzer {
                     let skill_a = sorted_skills[i].clone();
                     let skill_b = sorted_skills[j].clone();
                     let key = (skill_a.clone(), skill_b.clone());
-                    let pair = pairs.entry(key).or_insert_with(|| {
-                        SkillPairStats::new(skill_a.clone(), skill_b.clone())
-                    });
+                    let pair = pairs
+                        .entry(key)
+                        .or_insert_with(|| SkillPairStats::new(skill_a.clone(), skill_b.clone()));
 
                     // Get individual success for each skill in this turn
                     let rates = self.individual_rates.read();
@@ -466,21 +479,36 @@ impl SkillSynergyAnalyzer {
             }
 
             // Generate insight for high-confidence findings
-            if score.confidence >= 0.3 && score.pattern != SynergyPattern::Neutral && score.pattern != SynergyPattern::InsufficientData {
+            if score.confidence >= 0.3
+                && score.pattern != SynergyPattern::Neutral
+                && score.pattern != SynergyPattern::InsufficientData
+            {
                 insights.push(self.generate_insight(&score));
             }
         }
         drop(pairs);
 
         // Sort by score
-        synergistic.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-        antagonistic.sort_by(|a, b| a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal));
+        synergistic.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        antagonistic.sort_by(|a, b| {
+            a.score
+                .partial_cmp(&b.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         // Generate recommendations
         let recommendations = self.generate_recommendations(&synergistic);
 
         // Sort insights by score
-        insights.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        insights.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         insights.truncate(10);
 
         let high_confidence_count = all_scores.iter().filter(|s| s.confidence >= 0.5).count();
@@ -544,8 +572,7 @@ impl SkillSynergyAnalyzer {
             _ => {
                 format!(
                     "No significant synergy or antagonism detected between '{}' and '{}'.",
-                    score.skill_a,
-                    score.skill_b
+                    score.skill_a, score.skill_b
                 )
             }
         };
@@ -566,7 +593,9 @@ impl SkillSynergyAnalyzer {
 
         // Top synergistic pairs
         for pair in synergistic.iter().take(5) {
-            if pair.pattern == SynergyPattern::HighlySynergistic || pair.pattern == SynergyPattern::Synergistic {
+            if pair.pattern == SynergyPattern::HighlySynergistic
+                || pair.pattern == SynergyPattern::Synergistic
+            {
                 recommendations.push(SynergyRecommendation {
                     primary_skill: pair.skill_a.clone(),
                     secondary_skills: vec![pair.skill_b.clone()],
@@ -664,7 +693,11 @@ impl SkillSynergyAnalyzer {
                 continue;
             }
 
-            let other = if a == skill_name { b.clone() } else { a.clone() };
+            let other = if a == skill_name {
+                b.clone()
+            } else {
+                a.clone()
+            };
             let this_rate = self.get_individual_rate(skill_name);
             let other_rate = self.get_individual_rate(&other);
             let score = SynergyScore::from_pair_stats(pair, this_rate, other_rate);
@@ -673,7 +706,11 @@ impl SkillSynergyAnalyzer {
         }
         drop(pairs);
 
-        scores.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        scores.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         scores.truncate(n);
         scores
     }
@@ -784,7 +821,7 @@ mod tests {
     #[test]
     fn test_basic_synergy_detection() {
         let analyzer = create_test_analyzer();
-        
+
         // Record some individual uses first to establish non-perfect individual rates
         // Then record co-activations where combination leads to success
         // This simulates a scenario where combining skills helps when individual use might fail
@@ -794,22 +831,37 @@ mod tests {
         }
         // Now co-activate - combined use is more successful
         for _ in 0..5 {
-            analyzer.record_turn(&["file_ops".to_string(), "code_analysis".to_string()], true, true);
+            analyzer.record_turn(
+                &["file_ops".to_string(), "code_analysis".to_string()],
+                true,
+                true,
+            );
         }
-        
+
         let analysis = analyzer.generate_analysis();
         // Should have tracked some pairs
-        assert!(analysis.total_pairs_analyzed >= 1, "Should have at least 1 pair analyzed");
+        assert!(
+            analysis.total_pairs_analyzed >= 1,
+            "Should have at least 1 pair analyzed"
+        );
     }
 
     #[test]
     fn test_insufficient_data() {
         let analyzer = create_test_analyzer();
-        
+
         // Only 2 co-activations - not enough for reliable analysis
-        analyzer.record_turn(&["file_ops".to_string(), "code_analysis".to_string()], true, true);
-        analyzer.record_turn(&["file_ops".to_string(), "code_analysis".to_string()], true, false);
-        
+        analyzer.record_turn(
+            &["file_ops".to_string(), "code_analysis".to_string()],
+            true,
+            true,
+        );
+        analyzer.record_turn(
+            &["file_ops".to_string(), "code_analysis".to_string()],
+            true,
+            false,
+        );
+
         let analysis = analyzer.generate_analysis();
         // Should have no scored pairs due to insufficient data
         assert!(analysis.high_confidence_count == 0);
@@ -818,10 +870,10 @@ mod tests {
     #[test]
     fn test_single_skill_no_pairs() {
         let analyzer = create_test_analyzer();
-        
+
         analyzer.record_turn(&["file_ops".to_string()], true, true);
         analyzer.record_turn(&["file_ops".to_string()], false, false);
-        
+
         let analysis = analyzer.generate_analysis();
         assert_eq!(analysis.total_pairs_analyzed, 0);
     }
@@ -829,11 +881,11 @@ mod tests {
     #[test]
     fn test_get_individual_rate() {
         let analyzer = create_test_analyzer();
-        
+
         analyzer.record_turn(&["file_ops".to_string()], true, true);
         analyzer.record_turn(&["file_ops".to_string()], true, false);
         analyzer.record_turn(&["file_ops".to_string()], false, false);
-        
+
         let rate = analyzer.get_individual_rate("file_ops");
         assert!((rate - 0.667).abs() < 0.01);
     }
@@ -841,16 +893,16 @@ mod tests {
     #[test]
     fn test_synergy_analysis_generation() {
         let analyzer = create_test_analyzer();
-        
+
         // Record enough data for analysis
         for i in 0..5 {
             analyzer.record_turn(
                 &["file_ops".to_string(), "code_analysis".to_string()],
                 i < 4, // 4 successes, 1 failure
-                i == 2
+                i == 2,
             );
         }
-        
+
         let analysis = analyzer.generate_analysis();
         assert!(analysis.generated_at <= chrono::Utc::now());
         assert!(analysis.total_pairs_analyzed >= 1);
@@ -859,7 +911,7 @@ mod tests {
     #[test]
     fn test_synergy_pattern_classification() {
         let analyzer = create_test_analyzer();
-        
+
         // Establish non-perfect individual rates first
         // Then high success when combined
         for _ in 0..3 {
@@ -873,21 +925,28 @@ mod tests {
         // file_ops: 3/6 = 50%, web_search: 3/6 = 50%
         // Now co-activate with high success
         for _ in 0..10 {
-            analyzer.record_turn(&["file_ops".to_string(), "web_search".to_string()], true, true);
+            analyzer.record_turn(
+                &["file_ops".to_string(), "web_search".to_string()],
+                true,
+                true,
+            );
         }
         // co_rate = 10/10 = 100%, expected = 0.5 * 0.5 = 0.25, lift = 4.0 -> HighlySynergistic
-        
+
         let score = analyzer.get_pair_synergy("file_ops", "web_search");
         assert!(score.is_some());
         let score = score.unwrap();
         // Should be highly synergistic since combined (100%) >> expected (25%)
-        assert!(score.pattern == SynergyPattern::HighlySynergistic || score.pattern == SynergyPattern::Synergistic);
+        assert!(
+            score.pattern == SynergyPattern::HighlySynergistic
+                || score.pattern == SynergyPattern::Synergistic
+        );
     }
 
     #[test]
     fn test_empty_analyzer() {
         let analyzer = create_test_analyzer();
-        
+
         let analysis = analyzer.generate_analysis();
         assert!(analysis.pair_scores.is_empty());
         assert!(analysis.insights.is_empty());
@@ -898,12 +957,20 @@ mod tests {
     #[test]
     fn test_skill_synergy_summary() {
         let analyzer = create_test_analyzer();
-        
+
         for _ in 0..5 {
-            analyzer.record_turn(&["file_ops".to_string(), "code_analysis".to_string()], true, true);
-            analyzer.record_turn(&["file_ops".to_string(), "web_search".to_string()], true, true);
+            analyzer.record_turn(
+                &["file_ops".to_string(), "code_analysis".to_string()],
+                true,
+                true,
+            );
+            analyzer.record_turn(
+                &["file_ops".to_string(), "web_search".to_string()],
+                true,
+                true,
+            );
         }
-        
+
         let summary = analyzer.get_skill_synergy_summary("file_ops");
         assert!(summary.is_some());
         let summary = summary.unwrap();
@@ -914,15 +981,23 @@ mod tests {
     #[test]
     fn test_top_synergies_for_skill() {
         let analyzer = create_test_analyzer();
-        
+
         // Different synergy levels
         for _ in 0..5 {
-            analyzer.record_turn(&["file_ops".to_string(), "code_analysis".to_string()], true, true);
+            analyzer.record_turn(
+                &["file_ops".to_string(), "code_analysis".to_string()],
+                true,
+                true,
+            );
         }
         for _ in 0..3 {
-            analyzer.record_turn(&["file_ops".to_string(), "web_search".to_string()], false, false);
+            analyzer.record_turn(
+                &["file_ops".to_string(), "web_search".to_string()],
+                false,
+                false,
+            );
         }
-        
+
         let top = analyzer.get_top_synergies_for_skill("file_ops", 2);
         assert!(!top.is_empty());
     }
@@ -930,12 +1005,16 @@ mod tests {
     #[test]
     fn test_recommendations_generation() {
         let analyzer = create_test_analyzer();
-        
+
         // Strong synergistic pair
         for _ in 0..10 {
-            analyzer.record_turn(&["file_ops".to_string(), "code_analysis".to_string()], true, true);
+            analyzer.record_turn(
+                &["file_ops".to_string(), "code_analysis".to_string()],
+                true,
+                true,
+            );
         }
-        
+
         let analysis = analyzer.generate_analysis();
         // May or may not have recommendations depending on confidence
         assert!(analysis.recommendations.len() <= 5);
