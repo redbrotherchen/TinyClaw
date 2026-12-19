@@ -1,5 +1,5 @@
 appname         = tinyclaw
-version         = 15.3.0-12
+version         = 15.3.0-13
 display_name    = TinyClaw
 platform        = arm
 maintainer      = TinyClaw
@@ -13,4 +13,4 @@ desc            = 极简 Rust 实现的 AI 智能体运行时，自带 Web 管�
 changelog       = <p>15.3.0-1</p><p>1. 首个飞牛 OS 打包测试版</p><p>2. musl 静态链接单二进制，无 glibc 依赖</p><p>3. Web 管理界面改为左侧栏导航，点击只展开单个组件</p><p>4. 修复配置 camelCase 字段（apiKey/apiBase 等）读取</p><p>5. 静态资源目录与 HTTP 端口支持运行时环境变量配置</p>
 source          = thirdparty
 checksum        = 00000000000000000000000000000000
-fpk_version     = 15.3.0-12
+fpk_version     = 15.3.0-13
