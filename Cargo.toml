@@ -34,7 +34,7 @@ http = "1"
 async-trait = "0.1"
 parking_lot = "0.12"
 lazy_static = "1.4"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 ratatui = "0.28"

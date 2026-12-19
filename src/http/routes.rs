@@ -8,6 +8,8 @@ use crate::agent::{
 };
 use crate::config::{default_config_path, Config};
 use crate::gateway::events::{Event, EventEmitter};
+use crate::gateway::messages::handle_request;
+use crate::gateway::protocol::Request;
 use crate::gateway::server::ServerState;
 use crate::gateway::session::SessionManager;
 use crate::metrics::{collector::SystemMetrics, MetricsCollector};
@@ -15,7 +17,10 @@ use crate::preferences::{PreferencesManager, UserPreferences, UserPreferencesUpd
 use crate::ratelimit::RateLimiter;
 use crate::types::{Role, SessionHistory};
 use axum::{
-    extract::{Query, State},
+    extract::{
+        ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
+        Query, State,
+    },
     response::{
         sse::{Event as SseEvent, Sse},
         Json,
@@ -38,6 +43,9 @@ use tracing::{error, info};
 /// HTTP Server state
 pub struct HttpState {
     pub config: Arc<RwLock<Config>>,
+    /// Gateway handler context — shared with the standalone WebSocket server so
+    /// the same JSON-RPC methods are served over the same-origin /api/ws endpoint.
+    pub ws_ctx: crate::gateway::messages::HandlerContext,
     pub session_manager: Arc<SessionManager>,
     pub history_manager: Arc<crate::persistence::HistoryManager>,
     #[allow(dead_code)]
@@ -967,6 +975,70 @@ async fn sse_events(
     Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
 }
 
+/// Same-origin WebSocket endpoint for the admin UI chat.
+///
+/// The standalone gateway WS server binds to a loopback port that is not
+/// reachable from the browser when the app is published behind the fnOS
+/// launcher/gateway. This endpoint upgrades on the HTTP server's own port so
+/// the browser connects to the exact same host/port it loaded admin.html from.
+/// It dispatches the very same JSON-RPC methods via `handle_request`.
+pub async fn ws_chat_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<HttpState>>,
+) -> axum::response::Response {
+    let ctx = state.ws_ctx.clone();
+    ws.on_upgrade(move |socket| serve_chat_socket(socket, ctx))
+}
+
+async fn serve_chat_socket(mut socket: WebSocket, ctx: crate::gateway::messages::HandlerContext) {
+    info!("Chat WS client connected (same-origin /api/ws)");
+    loop {
+        match socket.recv().await {
+            Some(Ok(WsMessage::Text(text))) => {
+                let request: std::result::Result<Request, _> = serde_json::from_str(&text);
+                match request {
+                    Ok(request) => {
+                        if let Some(response) = handle_request(&ctx, request).await {
+                            match serde_json::to_string(&response) {
+                                Ok(json) => {
+                                    if socket.send(WsMessage::Text(json.into())).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                Err(e) => error!("Chat WS response serialize error: {}", e),
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        match serde_json::to_string(&serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": null,
+                            "error": { "code": -32700, "message": format!("Invalid JSON: {}", e) }
+                        })) {
+                            Ok(json) => {
+                                let _ = socket.send(WsMessage::Text(json.into())).await;
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+            Some(Ok(WsMessage::Ping(data))) => {
+                if socket.send(WsMessage::Pong(data)).await.is_err() {
+                    break;
+                }
+            }
+            Some(Ok(WsMessage::Close(_))) | None => break,
+            Some(Ok(_)) => { /* ignore binary / pong */ }
+            Some(Err(e)) => {
+                error!("Chat WS error: {}", e);
+                break;
+            }
+        }
+    }
+    info!("Chat WS client disconnected");
+}
+
 /// Create the router with static files and API routes
 pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
     let metrics_collector = state.metrics.clone();
@@ -977,6 +1049,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         .route("/admin.html", get(root_redirect))
         .route("/health", get(health))
         .route("/api/status", get(status))
+        .route("/api/ws", get(ws_chat_handler))
         .route("/api/connections", get(connections))
         .route("/api/metrics", get(metrics_handler))
         .route("/api/ratelimit/{client_id}", get(rate_limit_check))

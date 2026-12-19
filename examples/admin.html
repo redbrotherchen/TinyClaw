@@ -8037,8 +8037,10 @@
 
         function initChatWebSocket() {
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const host = window.location.hostname;
-            const wsUrl = protocol + '//' + host + ':18790';
+            // Use the same origin (host + port) that served admin.html. The
+            // gateway WS port is loopback-only and unreachable behind the fnOS
+            // launcher/proxy; /api/ws upgrades on the HTTP server's own port.
+            const wsUrl = protocol + '//' + window.location.host + '/api/ws';
             
             updateChatStatus('connecting');
             

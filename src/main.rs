@@ -335,9 +335,46 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     skill_manager.enable_defaults_for_session(&main_session_id);
     info!("Main session created with default skills");
 
+    // Build the shared gateway handler context BEFORE HttpState so the same
+    // context can be served from both the standalone WS server and the
+    // same-origin /api/ws endpoint on the HTTP server.
+    let suggestion_engines: std::sync::Arc<
+        parking_lot::RwLock<
+            std::collections::HashMap<String, crate::agent::suggestion::SuggestionEngine>,
+        >,
+    > = std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new()));
+    let ws_ctx = HandlerContext::new(
+        session_manager.clone(),
+        history_manager.clone(),
+        event_emitter.clone(),
+        config.clone(),
+        agent.clone(),
+        shutdown_tx.clone(),
+        skill_manager.clone(),
+        task_manager.clone(),
+        scheduler.clone(),
+        suggestion_engines.clone(),
+        preferences_manager.clone(),
+        session_notes_manager.clone(),
+        suggestion_manager.clone(),
+        memory_manager.clone(),
+        turn_history.clone(),
+        conversation_summary_manager.clone(),
+        self_evaluation_manager.clone(),
+        session_quality_manager.clone(),
+        context_health_monitor.clone(),
+        tool_pattern_learner.clone(),
+        session_accomplishments.clone(),
+        session_profiles.clone(),
+        turn_feedback.clone(),
+        skill_tracker.clone(),
+        skill_synergy.clone(),
+    );
+
     // Create HTTP state with start time
     let http_state = Arc::new(HttpState {
         config: config.clone(),
+        ws_ctx: ws_ctx.clone(),
         session_manager: session_manager.clone(),
         history_manager: history_manager.clone(),
         agent: agent.clone(),
@@ -373,44 +410,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // Spawn WebSocket server
-    let server_config = config.clone();
-    let suggestion_engines: std::sync::Arc<
-        parking_lot::RwLock<
-            std::collections::HashMap<String, crate::agent::suggestion::SuggestionEngine>,
-        >,
-    > = std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new()));
-    let suggestion_engines_ws = suggestion_engines.clone();
-    let ws_ctx_clone = HandlerContext::new(
-        session_manager.clone(),
-        history_manager.clone(),
-        event_emitter.clone(),
-        config.clone(),
-        agent.clone(),
-        shutdown_tx.clone(),
-        skill_manager.clone(), // skill_manager was already cloned into http_state, clone again for WS
-        task_manager.clone(),  // TaskManager for background task execution
-        scheduler.clone(),     // Scheduler for scheduled task triggering
-        suggestion_engines_ws, // Suggestion engines for proactive suggestions
-        preferences_manager.clone(), // User preferences manager
-        session_notes_manager.clone(), // Session notes manager
-        suggestion_manager.clone(), // Suggestion manager for interactive suggestions
-        memory_manager.clone(), // Memory manager for long-term fact storage
-        turn_history.clone(),  // Turn history manager
-        conversation_summary_manager.clone(), // Conversation summary manager
-        self_evaluation_manager.clone(), // Self-evaluation manager
-        session_quality_manager.clone(), // Session quality manager
-        context_health_monitor.clone(), // Context health monitor
-        tool_pattern_learner.clone(), // Tool pattern learner for learning from turns
-        session_accomplishments.clone(), // Session accomplishments tracker
-        session_profiles.clone(), // Session profile manager for session metadata
-        turn_feedback.clone(), // Turn feedback manager for user feedback
-        skill_tracker.clone(), // Skill tracker for tracking skill effectiveness
-        skill_synergy.clone(), // Skill synergy analyzer for skill pair analysis
-    );
-
+    let ws_config = config.clone();
     let ws_handle = tokio::spawn(async move {
-        if let Err(e) =
-            server::start_server(server_config, ws_ctx_clone, shutdown_rx, server_state).await
+        if let Err(e) = server::start_server(
+            ws_config,
+            ws_ctx,
+            shutdown_rx,
+            server_state,
+        )
+        .await
         {
             error!("WebSocket server error: {}", e);
         }
