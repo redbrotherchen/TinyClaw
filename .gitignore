@@ -16,3 +16,8 @@ fpk/project/app/server/tiny_claw
 fpk/project/tinyclaw.fpk
 
 .icon_preview_url
+
+# IDE & coverage artifacts
+tarpaulin-report.json
+.idea/
+.cleanup-trash-*/
