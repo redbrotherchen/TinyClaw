@@ -272,24 +272,13 @@ impl CompatProvider {
     }
 
     fn chat_url(&self) -> String {
-        if self.legacy_versioned_path {
-            let version = if self.model_id.starts_with("glm") {
-                "v4"
-            } else {
-                "v1"
-            };
-            return format!(
-                "{}/{}/chat/completions",
-                self.base_url.trim().trim_end_matches('/'),
-                version
-            );
-        }
+        // Full URL for callers/tests that need the absolute endpoint. Uses the
+        // same path logic as `chat_path()` so the two cannot drift apart.
         let base = self.base_url.trim().trim_end_matches('/');
         if base.ends_with("/chat/completions") {
-            base.to_string()
-        } else {
-            format!("{}/chat/completions", base)
+            return base.to_string();
         }
+        format!("{}{}", base, self.chat_path())
     }
 }
 
@@ -312,7 +301,18 @@ impl LlmProvider for CompatProvider {
     }
 
     fn chat_path(&self) -> String {
-        self.chat_url()
+        // A relative path. `post_json` joins it onto each endpoint base, so it
+        // must never contain a scheme or host — otherwise the base and the
+        // full URL get concatenated (e.g. api.openai.com/v1 + http://.../v1).
+        let base = self.base_url.trim().trim_end_matches('/');
+        let has_version = base.rsplit('/').next().map(|s| {
+            s.starts_with('v') && s[1..].chars().all(|c| c.is_ascii_digit())
+        }).unwrap_or(false);
+        if self.legacy_versioned_path && !has_version {
+            let version = if self.model_id.starts_with("glm") { "v4" } else { "v1" };
+            return format!("/{}/chat/completions", version);
+        }
+        "/chat/completions".to_string()
     }
 
     fn build_chat_request(&self, messages: &[Value], tools: &[Tool], system: &str) -> Value {
@@ -427,7 +427,7 @@ impl LlmProvider for CompatProvider {
             ],
             "max_tokens": 1024
         });
-        let response = self.post_json(&self.chat_url(), &body).await?;
+        let response = self.post_json(&self.chat_path(), &body).await?;
         Ok(response
             .get("choices")
             .and_then(Value::as_array)
@@ -1369,5 +1369,69 @@ mod tests {
             "m".into(),
         );
         assert_eq!(p.chat_url(), "https://x.example/v1/chat/completions");
+    }
+
+    #[test]
+    fn chat_url_no_double_v1_for_openai() {
+        // A configured base already ending in /v1 must not get another /v1.
+        let p = CompatProvider::new(
+            *resolve_spec("openai").unwrap(),
+            "http://172.16.130.54:17863/v1".into(),
+            None,
+            "cn:hy4flash".into(),
+        );
+        assert_eq!(
+            p.chat_url(),
+            "http://172.16.130.54:17863/v1/chat/completions"
+        );
+        // A bare host still gets the legacy /v1 segment.
+        let p2 = CompatProvider::new(
+            *resolve_spec("openai").unwrap(),
+            "https://api.openai.com".into(),
+            None,
+            "gpt-4".into(),
+        );
+        assert_eq!(p2.chat_url(), "https://api.openai.com/v1/chat/completions");
+    }
+
+    #[test]
+    fn chat_path_is_relative_never_full_url() {
+        // The real root cause: post_json joins chat_path onto the endpoint
+        // base. chat_path must be a bare path, never a full URL, or the two
+        // get concatenated into `https://api.openai.com/v1http://...`.
+        let p = CompatProvider::new(
+            *resolve_spec("openai").unwrap(),
+            "http://172.16.130.54:17863/v1".into(),
+            None,
+            "cn:hy4flash".into(),
+        );
+        assert_eq!(p.chat_path(), "/chat/completions");
+        assert!(!p.chat_path().contains("http"));
+        let p2 = CompatProvider::new(
+            *resolve_spec("openai").unwrap(),
+            "https://api.openai.com".into(),
+            None,
+            "gpt-4".into(),
+        );
+        assert_eq!(p2.chat_path(), "/v1/chat/completions");
+    }
+
+    #[test]
+    fn build_provider_uses_configured_base_for_guessed_family() {
+        // Reproduces the reported case: no explicit provider/family, so the
+        // model id "cn:hy4flash" guesses a compat family. The configured base
+        // must win and the URL must not be concatenated with a default URL.
+        let p = build_provider(
+            None,
+            "cn:hy4flash",
+            None,
+            Some("http://172.16.130.54:17863/v1"),
+        );
+        let dynp: &dyn LlmProvider = p.as_ref();
+        let url = dynp.endpoints().first().cloned().unwrap_or_default();
+        assert_eq!(url, "http://172.16.130.54:17863/v1");
+        assert!(!url.contains("api.openai.com"));
+        let chat = format!("{}/chat/completions", url.trim_end_matches('/'));
+        assert_eq!(chat, "http://172.16.130.54:17863/v1/chat/completions");
     }
 }
