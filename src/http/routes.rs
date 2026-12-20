@@ -29,6 +29,7 @@ use axum::{
     Router,
 };
 use chrono::Utc;
+use futures_util::{SinkExt, StreamExt};
 use http::StatusCode as HttpStatusCode;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -998,52 +999,68 @@ pub async fn ws_chat_handler(
     ws.on_upgrade(move |socket| serve_chat_socket(socket, ctx))
 }
 
-async fn serve_chat_socket(mut socket: WebSocket, ctx: crate::gateway::messages::HandlerContext) {
+/// Outgoing WebSocket frame from handler tasks to the writer task.
+enum WsOut {
+    Text(String),
+    Pong(Vec<u8>),
+}
+
+async fn serve_chat_socket(socket: WebSocket, ctx: crate::gateway::messages::HandlerContext) {
     info!("Chat WS client connected (same-origin /api/ws)");
-    loop {
-        match socket.recv().await {
-            Some(Ok(WsMessage::Text(text))) => {
-                let request: std::result::Result<Request, _> = serde_json::from_str(&text);
-                match request {
-                    Ok(request) => {
-                        if let Some(response) = handle_request(&ctx, request).await {
-                            match serde_json::to_string(&response) {
-                                Ok(json) => {
-                                    if socket.send(WsMessage::Text(json.into())).await.is_err() {
-                                        break;
-                                    }
-                                }
-                                Err(e) => error!("Chat WS response serialize error: {}", e),
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        match serde_json::to_string(&serde_json::json!({
-                            "jsonrpc": "2.0",
-                            "id": null,
-                            "error": { "code": -32700, "message": format!("Invalid JSON: {}", e) }
-                        })) {
-                            Ok(json) => {
-                                let _ = socket.send(WsMessage::Text(json.into())).await;
-                            }
-                            Err(_) => {}
-                        }
-                    }
-                }
-            }
-            Some(Ok(WsMessage::Ping(data))) => {
-                if socket.send(WsMessage::Pong(data)).await.is_err() {
-                    break;
-                }
-            }
-            Some(Ok(WsMessage::Close(_))) | None => break,
-            Some(Ok(_)) => { /* ignore binary / pong */ }
-            Some(Err(e)) => {
-                error!("Chat WS error: {}", e);
+
+    // Split the socket into independent reader/writer halves. Each JSON-RPC
+    // request runs in its own task so a long-running agent.turn waiting for
+    // approval does NOT block reading the session.confirm_action reply.
+    let (mut ws_writer, mut ws_reader) = socket.split();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<WsOut>();
+
+    let writer = tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            let msg = match frame {
+                WsOut::Text(t) => WsMessage::Text(t.into()),
+                WsOut::Pong(d) => WsMessage::Pong(d.into()),
+            };
+            if ws_writer.send(msg).await.is_err() {
                 break;
             }
         }
+    });
+
+    while let Some(msg) = ws_reader.next().await {
+        match msg {
+            Ok(WsMessage::Text(text)) => {
+                let tx = tx.clone();
+                let ctx = ctx.clone();
+                tokio::spawn(async move {
+                    let parsed: std::result::Result<Request, _> = serde_json::from_str(&text);
+                    let out = match parsed {
+                        Ok(request) => match handle_request(&ctx, request).await {
+                            Some(response) => serde_json::to_string(&response)
+                                .ok()
+                                .map(WsOut::Text),
+                            None => None,
+                        },
+                        Err(e) => serde_json::to_string(&serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": null,
+                            "error": { "code": -32700, "message": format!("Invalid JSON: {}", e) }
+                        })).ok().map(WsOut::Text),
+                    };
+                    if let Some(frame) = out {
+                        let _ = tx.send(frame);
+                    }
+                });
+            }
+            Ok(WsMessage::Ping(data)) => {
+                let _ = tx.send(WsOut::Pong(data.to_vec()));
+            }
+            Ok(WsMessage::Close(_)) | Err(_) => break,
+            Ok(_) => { /* ignore binary / pong */ }
+        }
     }
+
+    drop(tx);
+    let _ = writer.await;
     info!("Chat WS client disconnected");
 }
 
@@ -1063,6 +1080,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         .route("/api/ratelimit/{client_id}", get(rate_limit_check))
         .route("/api/config", get(config_get))
         .route("/api/config", axum::routing::patch(config_patch))
+        .route("/api/config", axum::routing::put(config_patch))
         .route("/api/config/reload", axum::routing::post(config_reload))
         .route("/api/providers", get(providers_list))
         .route("/api/models/fetch", axum::routing::post(models_fetch))
@@ -1073,6 +1091,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         .route("/api/sessions/{id}/export", get(session_export))
         .route("/api/sessions/{id}", axum::routing::delete(session_delete))
         .route("/api/sessions/{id}", axum::routing::patch(session_rename))
+        .route("/api/sessions/{id}", axum::routing::put(session_rename))
         .route("/api/sessions/import", post(session_import))
         .route("/api/tools", get(tools_list))
         // Skill management API
@@ -1145,6 +1164,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         // User preferences API
         .route("/api/preferences", get(preferences_get))
         .route("/api/preferences", axum::routing::patch(preferences_update))
+        .route("/api/preferences", axum::routing::put(preferences_update))
         // Session notes API
         .route("/api/sessions/{session_id}/notes", get(session_notes_list))
         .route("/api/sessions/{session_id}/notes", post(session_notes_add))
@@ -1244,6 +1264,10 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
             "/api/alerts/rules/{category}/{rule_name}",
             axum::routing::patch(alerts_rules_update),
         )
+        .route(
+            "/api/alerts/rules/{category}/{rule_name}",
+            axum::routing::put(alerts_rules_update),
+        )
         // Session accomplishments API - track what was accomplished
         .route(
             "/api/sessions/{session_id}/accomplishments",
@@ -1307,6 +1331,10 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
             "/api/summarizer/config",
             axum::routing::patch(summarizer_config_update),
         )
+        .route(
+            "/api/summarizer/config",
+            axum::routing::put(summarizer_config_update),
+        )
         .route("/api/summarizer/history", get(summarizer_history_list))
         .route("/api/summarizer/stats", get(summarizer_stats))
         .route(
@@ -1338,6 +1366,10 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
         .route(
             "/api/safety/config",
             axum::routing::patch(safety_config_update),
+        )
+        .route(
+            "/api/safety/config",
+            axum::routing::put(safety_config_update),
         )
         // SSE event stream for real-time feedback
         .route("/api/events", get(sse_events))

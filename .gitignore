@@ -21,3 +21,8 @@ fpk/project/tinyclaw.fpk
 tarpaulin-report.json
 .idea/
 .cleanup-trash-*/
+
+# local build/test environment
+.build/
+.docker/
+build-binaries/

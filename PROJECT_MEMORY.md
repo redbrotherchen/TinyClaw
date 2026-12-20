@@ -1,125 +1,55 @@
-# TinyClaw 项目记忆
+# 项目持久记忆 Project Memory
 
-> TinyClaw（飞牛 NAS 上的 AI 助手 / 精简版 ZeroClaw 移植）关键改动与复查要点。
-> 仓库地址：https://github.com/redbrotherchen/TinyClaw
-> 本文最后更新：2026-12-20 16:03
+> 本文件由 dsh-memoir 插件维护：记录本项目历次会话的工作归纳、经验教训与行动指南，
+> 作为未来 AGENTS 接手本项目时的行动指南；它是人类可读的投影，不是 system prompt 的完整注入内容。
+> 新会话只注入有界的 Hot Memory，完整历史通过 memoir_read 按需检索。
 
----
+## 工作记录 Work Log
 
-## 1. 仓库定位
+- [2026-12-20 16:28] [工作记录] TinyClaw Docker musl 编译、arm64 静态二进制与 Web 对话验证 — 已完成 Docker musl 编译交付：TinyClaw 根目录新增 `docker-musl-build.sh`（默认 `rust:1.90-alpine`，本机 arm64 原生编译，本地镜像优先，rsproxy 稀疏索引 + 阿里云 apk 源，RUSTFLAGS='-C target-feature=+crt-static'）。端到端验证通过：产物 `build-binaries/tiny_claw_aarch64_musl`，21MB，`file` 显示 ARM aarch64 + statically linked，本地实跑打印 TinyClaw v15.3.0 并初始化完成；脚本最终运行退出 0。缓存/日志在 `.build/`，重编译命中缓存约 0.3 秒；首次完整编译 11m33s。本轮只做二进制与本地测试，未打包 fpk（用户明确暂不需要）。后续已做 Web 对话实测：用隔离 HOME `.build/testhome` 写 `~/.config/tiny_claw/config.json`，agent.model=`hy4flash`、providerFamily=`openai`、apiBase 指向内部 `/v1` 兼容端点（密钥不写入记忆），启动二进制 `TINYCLAW_HTTP_PORT=18899`，HTTP/WS 均监听成功；`/api/status` 显示模型正确，`/api/config` 不泄露 apiKey；纯 Python stdlib WS 客户端连同源 `/api/ws` 发 JSON-RPC `agent.turn`，收到模型中文回复且 `/api/sessions/web-test-1/messages` 有 user+assistant 两条历史，Web 对话能力验证通过。编译容器用 `docker run --rm`，编译结束已自动删除，无需手动停止；测试实例当时仍在 18899 运行。
+- [2026-12-20 17:57] [工作记录] 修复 TinyClaw Web 远程访问 WS 连不上 gateway（同源 /api/ws） — 修复 TinyClaw 局域网/云端访问 Web 时 WS 连不上后端 gateway 的问题。根因：admin.html 硬编码 `window.location.hostname + ':18790'`，远程浏览器去连独立 gateway 端口而配置绑定 127.0.0.1，外部不可达。方案：服务端已有同源 `/api/ws`（与 Web 同 HTTP 端口、分发相同 JSON-RPC），把 `examples/admin.html` 与 `fpk/project/app/examples/admin.html` 两处 WS URL 改为 `protocol + '//' + window.location.host + '/api/ws'`，支持 LAN、反代、HTTPS(wss)，只需开放 Web 单一端口，gateway bind 可保持 127.0.0.1。已验证：运行实例 18899 提供 patched 页面，curl `/admin.html`→`/admin/admin.html` 返回新代码，经 `/api/ws` 发 `agent.turn` 得到正常中文模型回复。后续：重启进程使运行时 examples/ 页面生效；fpk 需下次打包带上新页面。PROJECT_MEMORY.md 的改动来自 memoir 插件自动投影，非手工修改。
+- [2026-12-20 18:14] [工作记录] TinyClaw WebUI 适配修复：顶部缩小、状态误报、对话排布 — 后续又做了两处调整并验证：(1) 顶部 header 再缩小——padding 5px 12px、margin-bottom 10px、圆角 8px、h1 16px、version 11px、按钮 padding 4px 9px/font-size 11px；浏览器实测 header 高 48px（此前 70px）、按钮高 24px。(2) 隔离 HOME 的测试配置 `.build/testhome/.config/tiny_claw/config.json` 把 `tools.execEnabled` 改为 true；重启二进制后 `/api/status` 与 `/api/config` 均确认 `exec_enabled:true`。二进制已重启：旧 PID 1455 停止，新 PID 1599 运行，监听 0.0.0.0:18899（Web）与 127.0.0.1:18791（gateway），经 /api/ws 发 agent.turn 实测得到正常中文回复。注意：若下次再改配置或前端，需重启二进制才能让运行时读取新 config/页面（examples/ 是运行时读取，不需要重新编译，但要重启进程）。
+- [2026-12-20 19:50] [工作记录] TinyClaw 审批卡/工作路径需求：已定位连接错误根因，待用户确认方案 — 用户反馈：问 Agent「有哪些技能？当前工作路径是什么？」时出现“连接错误/后端断连”现象。排查确认二进制（PID 1599，HTTP 18899 / gateway 18791）仍在运行；日志显示这类问题触发工具调用，`action.plan_confirm` 等待审批，未确认（或超时）后返回 `USER_DENIED_ERROR: Action was denied by user`，前端表现为连接错误，并非网络断连。用不带审批逻辑的测试 WS 客户端复现同样结果。现有 WebUI 有全屏模态审批框（`action.plan_confirm` → ✅允许/🚫拒绝 → `session.confirm_action`），另有一套内联反馈卡（👍/👎/💬评论/提交反馈）。用户想把反馈卡那套样式利用起来改成审批卡；另要在 Web 配置加“工作路径”（agent.workspace，schema 和 /api/config 已存在但 Web「网关配置」页只有只读 stat，无输入框）。因审批卡改造涉及较大前端改动且“改造反馈卡 vs 新增同款审批卡”、默认工作路径值未定，已向用户提两个确认问题，本轮未改代码。待确认后再动手。
+- [2026-12-20 20:06] [工作记录] TinyClaw 审批卡替换反馈卡 + 工作路径配置项 — 按用户确认「把反馈卡改造成审批卡，反馈功能和代码不要了」完成改造（examples/admin.html 与 fpk/project/app/examples/admin.html 同步、完全一致，JS 用 node --check 通过）。移除内容：feedback-container CSS 整块、handleFeedback/toggleFeedbackComment/submitFeedbackWithComment 三个函数、两处 assistant 消息里的反馈卡渲染（👍👎💬/提交反馈），页面已无 feedback-container 与 /api/feedback 提交调用（feedback-trend 分析面板保留未动）。新增：原样式位置换成内联审批卡 .approval-container，action.plan_confirm 事件不再弹全屏模态框而是把审批卡插到 #chatMessages，含工具列表、👍赞成/👎反对按钮，点击调用已有 confirmAction→session.confirm_action（sessionKey/planId/confirmed），60 秒提示；浏览器验证：卡片在对话流内、按钮发送正确 JSON-RPC planId/confirmed、卡片移除。另在「网关配置」面板新增“工作路径 (agent.workspace)”输入框+保存/重载（PATCH /api/config，打开网关面板自动加载），默认写入当前仓库 /home/deepin/deepseek/workspace/TinyClaw；重启二进制使配置生效，新 PID 1745，/api/config 确认 workspace 正确、exec_enabled true；对话冒烟测试正常。注：工具触发类问题的审批流程需真实 plan_id 才能端到端验证，本轮用模拟事件验证了卡片与按钮逻辑；早前 USER_DENIED_ERROR 是审批超时而非断连。
+- [2026-12-20 20:29] [工作记录] TinyClaw 修复：SSE payload 解包（统计/审批卡）+ 输入框底部对齐 — 继续修 TinyClaw WebUI（两份 admin.html 同步，JS node --check 通过，HTML 运行时读取无需重编译/重启）：
+1) 输入框底部对齐：`.chat-card` 改为 `height:calc(100vh - 150px); min-height:420px`，`.chat-messages` 去掉 max-height:360px 改 `flex:1 1 auto; min-height:0`，`.chat-input-container` 加 `margin-top:auto; flex:0 0 auto; border-top`。浏览器实测消息区铺满、输入框贴在卡片底部（card bottom 712/input bottom 692）。
+2) 上下文条（输入/输出/总计、摘要/消息/压缩）不生效根因：后端 SSE 用 serde tagged enum 序列化为 `{"type":"...","data":{...}}`，前端 SSE listener 直接读外层 `data.session_id`/`data.input_tokens` 全为 undefined；实测抓到 turn.usage raw payload 确认。修复：listener 里检测 `!('session_id' in data) && data.data` 就 unwrap 内层对象再分发。第二个坑：`handleSseChatEvent` 开头按 `session_id !== chatCurrentSession` 过滤，而 token/summary 是全局累计统计，别的会话事件被丢；把 `turn.usage`/`context.summarized` 处理提到过滤之前并 return。验证：注入其他 session 的 usage/summary 事件，显示变成 1.2K/56/1.3K 与 1/7/13%。
+3) 审批卡不弹出：同一 wrapper bug 导致 `data.plan_id`/`data.tools` undefined → `action.plan_confirm` 分支不触发 → 后端 60s 超时自动拒绝（用户感知 300s）。修复 wrapper 后，浏览器实测真实问题「当前工作路径是什么？」产生 `action.plan_confirm` 事件（exec pwd），审批卡出现在对话流、工具列表正确；点赞成发出 `session.confirm_action`。保留了「工作路径」配置项（上轮已加，默认当前仓库）。
+本轮未改后端、未重启二进制（PID 1745 仍在）。待观察：用户实际页面上批准真实计划后 agent 能否给出工作路径答案（本轮验证到卡片出现与确认请求发出，未等到最终答案）。
+- [2026-12-20 20:50] [工作记录] TinyClaw 去摘要条/去提示条 + 取消状态与审批卡修复 — 继续修 TinyClaw WebUI（两份 admin.html 同步，JS node --check 通过，刷新浏览器即生效，二进制 PID 1745 未重启）：
+1) 按用户要求删除摘要条：移除 HTML 里的 `#summaryUsageDisplay` 整块（摘要/消息/压缩），上下文条只剩 token 统计 + 清空；`updateSummaryStats*` JS 留着但 display 为空时安全 no-op。
+2) 去掉每次回复弹出的三个提示条：删除 `context.health`、`agent.self_evaluation`、`skill.recommended` 三个 SSE 分支里的 `showToast(...)` 调用（侧栏面板本身保留）。浏览器实测注入这三类事件后 toast 增加 0。
+3) 取消后发送按钮卡在"取消"不可用：根因是按钮状态只靠 SSE `turn.cancelled` 恢复，而该事件被会话过滤或缺失时不会恢复。修复：`session.cancel` 的 WS 响应（`result.cancelled` 字段）直接恢复 UI 并显示「✅ 已取消当前请求」或「当前没有正在执行的请求」；`cancelChatTurn()` 点击时乐观恢复；`confirmAction(deny)` 也恢复；`turn.cancelled`/`action.denied` 事件处理移到会话过滤之前并统一恢复；新增 `streamMsgElementReset()` 清 streaming 状态。实测从"取消 inline-block/发送 none"恢复到"取消 none/发送 inline-block/input 可用"。
+4) 审批卡不弹：再加一层保险——`action.plan_confirm` 处理提到会话过滤之前（审批提示不能因 session_id 不匹配被静默丢弃而超时拒绝）。实测即使 session 不匹配也弹卡。浏览器还实测真实「当前工作路径是什么？」会产生 action.plan_confirm（exec pwd）并弹卡。
+- [2026-12-20 21:22] [工作记录] 审批确认未达后端根因与端到端验证：session 对齐 + 300s 超时 — CDP 继续定位「审批卡点了但没到后端/仍被拒」：两个真因均已修复并端到端验证。
+1) 前端 session 不匹配：`confirmAction()` 原先固定发 `chatCurrentSession`，但 `action.plan_confirm` 事件的 session_id 可能与之不同（CDP 实测事件 session=cdp3-... 而 chatCurrentSession=84f8...），后端 `confirm_action(session_key, plan_id, ...)` 虽只看 plan_id，但日志会显示 session 不一致；修复为 `showConfirmDialog(planId, tools, sessionId)` 保存 `currentConfirmSession`，确认时发该 session。
+2) 后端审批等待仅 60s，用户读卡+点击不及即超时拒绝（日志：turn denied 13:03:19.223，confirm 13:03:19.224 晚 1ms）。把 `src/agent/client.rs` 的 `timeout(Duration::from_secs(60), confirm_rx)` 改为 300s；需重新编译（docker-musl-build.sh）。重编译完成后注意旧二进制正在运行导致 `cp: 文本文件忙`，必须先停旧进程再 cp 新二进制再启动。
+3) 端到端验证（新二进制 PID 2126）：CDP 发 question「当前工作路径是什么？」→ action.plan_confirm 弹卡（plan_id=79de43a3…）→ 真实点击赞成（**不要 stub chatWs.send，否则请求被吞、只留本地提示**）→ 后端日志：`Incoming JSON-RPC request method=session.confirm_action`、`Action plan confirmation sent to agent`、`Tool execution completed tool=exec success=true`、`Tool loop turn 2`、`JSON-RPC request succeeded method=agent.turn`。审批链路彻底打通。
+遗留显示问题：agent 的 assistant.text SSE 事件 session_id 是提问时传的 sessionKey（如 approve-real-...），而 chatCurrentSession 是会话下拉里的 UUID，`handleSseChatEvent` 的会话过滤会把该回复丢掉，前端可能看不到最终答案（后端日志显示 turn 成功）。
+- [2026-12-20 22:51] [工作记录] 修复审批永久拒绝三大根因：WS 串行死锁 + UTF-8 panic + 会话UUID — 彻底修复审批卡「点了但没到后端、超时被拒」的真因（此前 session 对齐/300s 超时都只是表象）：
+1) **WS 死锁（核心）**：`serve_chat_socket`（src/http/routes.rs）原先用 `socket.recv().await` 串行处理——`handle_request(agent.turn).await` 在等待审批时（最多 300s）阻塞整个 recv 循环，导致后续的 `session.confirm_action` 请求根本无法被读取，确认永远到不了后端，turn 超时被拒。CDP 铁证：前端 readyState=1 但后端 `ws_connections:0`、grep confirm_action 日志为 0、连手动发的 ping 都没 Incoming 日志。修复：socket.split() 拆读写，reader 循环把每个请求 `tokio::spawn` 独立处理，响应通过 mpsc channel（`WsOut::Text/Pong` enum）回写；SplitStream 用 `StreamExt::next()` 不是 `recv()`；需 `use futures_util::{SinkExt, StreamExt}`。修复后实测：turn 等待期间 confirm_action 被读取处理（Action plan confirmation sent/processed → Tool execution completed exec success → agent.turn succeeded），最终回复显示工作路径。
+2) **UTF-8 panic**：turn_history.rs 的 `&response[..500]` 按字节切片中国字会 panic，tokio worker 崩溃会 drop confirmation oneshot → 被当成拒绝。CDP 日志抓到 `byte index 500 is not a char boundary ... '件'`。修复：全部改用 `chars().take(n).collect::<String>()`，涉及 turn_history.rs(2处)、client.rs、turn_feedback.rs、turn_log.rs(3处)、turn_summary.rs、runtime.rs(2处)、chat.rs。
+3) **会话 UUID**：前端 `updateChatSessionSelector` 每 5s 把不在列表里的 chatCurrentSession 静默改成 sessions[0].id，导致自定义 sessionKey 的 SSE 回复被会话过滤丢弃。修复：不再静默切换，改为在下拉里插入 current 选项；新增 `activeTurnSession`（sendChatMessage 时设为 chatCurrentSession），SSE 过滤允许 `eventSessionId === activeTurnSession`；assistant.text WS 通知已有 msgSession 检查。
+验证：问「当前工作路径是什么？」→ 审批卡弹（plan_id 正确）→ 等 6 秒点赞成 → 后端日志 confirm_action 到达且处理成功、exec pwd 执行成功、turn succeeded、无 panic、前端显示「当前工作路径是：/home/deepin/deepseek/workspace/TinyClaw」。二进制重编译约 15 分钟（宿主 load 10-13），新 PID 307。重编译时注意 setsid 分离的脚本父进程可能被 tool abort 杀掉，但 docker 容器仍会完成编译并把产物写到共享 .build/target-musl，之后手动 cp + 重启即可。
+- [2026-12-20 23:18] [工作记录] 修复 IM 配置保存 422：listen_port 空字符串需转数字 — 修复 IM 配置保存不了（CDP 定位）：用户在 Web「IM 通道配置」填 QQ AppID/AppSecret 点保存，PATCH /api/config 返回 422：`channels.webhook[0].listen_port: invalid type: string "", expected u16`。根因：`IM_FIELDS` 里 webhook.listen_port 定义为 'number'，但 renderImForm 把非 checkbox 字段全渲染成 `<input type="text">`，saveImConfig 无脑发 `el.value`（空字符串 ""），后端 QQConfig/WebhookConfig 的 listen_port 是 u16，反序列化失败，导致整个 channels 保存失败（连 QQ 凭据也存不进去）。修复：saveImConfig 遍历表单时按 `IM_FIELDS[name]` 的 type 元数据转换，`def[2]==='number'` 时 `value = value===''?0:Number(value)`（非 finite 归 0）。两文件同步，JS node --check 通过。CDP 验证：填 QQ AppID/AppSecret（凭据不写入记忆）（密钥不写入记忆），PATCH 返回 200，listen_port 以 number 0 发送，磁盘 config.json 的 channels.qq 正确保存 app_id/app_secret，/api/config 回读一致且 GET 不泄露 agent apiKey。注意：PATCH 的响应体会回显完整 config（含 api_key 明文），GET /api/config 才隐藏——这是另一个潜在安全问题，未在本轮处理。另：CDP 用 browser_open 到同一 URL 会用 Chrome 缓存的旧 JS，改完 HTML 必须 `location.reload(true)` 强刷（或 Ctrl+F5）才能加载新函数；判断方法 `saveImConfig.toString().includes("'number'")`。
+- [2026-12-20 23:43] [工作记录] TinyClaw PATCH→PUT 兼容改造完成并验证；构建容器去掉 --rm — 按用户要求完成 TinyClaw 手机 WebView 兼容改造：PATCH → PUT。后端 src/http/routes.rs 给原 6 个 PATCH 路由各自并联注册 PUT 复用同一 handler（/api/config、/api/sessions/{id}、/api/preferences、/api/alerts/rules/{category}/{rule_name}、/api/summarizer/config、/api/safety/config），PATCH 保留兼容；前端 examples/admin.html 与 fpk/project/app/examples/admin.html 把 7 处 `method:'PATCH'`（含 1 处 `{method:'PATCH'}`）全改 PUT，两份一致、node --check 通过。docker-musl-build.sh 按用户要求去掉 `--rm`：改为 `docker run -d --name <TAG>` + `docker wait` + `docker logs | tail` + `docker stop`（保留容器不删）；TAG 默认 tinyclaw-musl-build，容器名后来简化为 `${TAG//[^a-zA-Z0-9_-]/_}`（去掉重复前缀）。踩坑：编译中途修改脚本文件导致运行中的 bash 读到错位内容报「未预期的符号(附近有语法错误」，但 docker 容器内编译本身已完成（7m58s），手动 cp 产物 + stop 容器 + 重启即可。新二进制 PID 578。验证：curl PUT /api/config、PUT /api/summarizer/config 均 200，PATCH 仍 200；CDP 强刷后 saveImConfig.toString() 含 'PUT' 不含 'PATCH'，填 QQ AppID/AppSecret 保存返回 method=PUT、status=200、磁盘 config.json 的 qq.app_id/app_secret 正确落盘。构建容器 tinyclaw-musl-build-tinyclaw-musl-build 处于 Exited(0) 保留状态。
+- [2026-12-21 00:11] [工作记录] 修复 QQ Bot 不上线：tokio-tungstenite 缺 rustls-tls 特性 — 修复 QQ Bot 保存配置后不上线。根因：Cargo.toml 的 `tokio-tungstenite = "0.26"` 没启用 TLS 特性，QQ/钉钉/飞书 channel 用 `connect_async` 连 `wss://` gateway 时报 `TLS support not compiled in`，channel listener 直接失败。修复：改为 `tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }`（纯 rustls，适合 musl 静态编译，不用 native-tls/OpenSSL）；用 docker 容器 `cargo update --offline -p tokio-tungstenite:0.26.2` 更新 Cargo.lock（0.26.2 依赖增加 rustls/tokio-rustls/webpki-roots）；docker-musl-build.sh 重新编译（8m06s，二进制 21M→22M）。验证：curl POST https://bots.qq.com/app/getAppAccessToken 用配置里的 AppID/Secret 返回 200 + access_token（凭据正确、网络通，密钥不入记忆）；重启后日志无 TLS 错误；`ss -tnp | grep pid` 显示进程有到腾讯 <QQ gateway IP>:443 的 ESTAB 连接且 15s 后仍在，即 QQ WSS gateway 在线（QQ channel 代码除一个 debug 外几乎无日志，日志看不出连接成功，用网络连接判断）。注意：编译完 cp 新二进制又遇「文本文件忙」（旧二进制在运行），须先停旧进程再 cp。配套背景：上一轮刚把 PATCH→PUT 改造完并重启过（PID 578），本轮最终新 PID 902。
 
-- TinyClaw 是一个**独立的小项目**（不要和 `workspace/zeroclaw` 官方 fork、`workspace/zeroclaw-fnos` 打包壳混为一谈）。
-- 代码在 `src/`，前端 WebUI 在 `examples/admin.html`（同时复制进 `fpk/project/app/examples/admin.html`），打包配置在 `fpk/`。
-- 版本线：`15.3.0-N`（基础版 15.3.0，归入 `0a142e5`），当前 **15.3.0-17**。
-- 打包产物：`fpk/dist/tinyclaw_15.3.0-N_{x86,arm}.fpk`（x86/arm 双架构，musl 静态）。
-- 运行三件套：HTTP 管理口 `18801`（WebUI）、gateway WS `18790`（对话走这里）、可选 IM channel。
+## 经验教训 Lessons Learned
 
----
+- [2026-12-20 17:36] [经验教训] 本机 Docker/Alpine 编译 musl 的网络坑与验证方法 — 本机 Docker 容器内 `dl-cdn.alpinelinux.org` 报 Permission denied、`crates.io` 索引超时：apk 源换 `https://mirrors.aliyun.com/alpine`（USTC 也可用，清华 TUNA 部分 index 被拦），cargo 用 `sparse+https://rsproxy.cn/index/`（rsproxy sparse 有效）；rust:alpine 镜像默认已装 musl target 和 gcc，但仍需 `apk add build-base musl-dev` 提供 crti.o，否则 rusqlite bundled 链接报 `cannot find crti.o`。静态校验优先 `file | grep 'statically linked'`，`ldd` 文案随 locale 变化（中文环境输出"不是动态可执行文件"）会误报。本机 load average 长期 9~12/12 核（baidunetdisk 等容器占 CPU），Docker 未设 cpu/memory 限额，编译慢是资源竞争而非配额限制；容器每次 `--rm` 重跑 apk add 反而成为主要等待。沙箱内 docker build/run 需可写 `DOCKER_CONFIG`（项目 `.docker/config.json` 写 `{"auths":{}}`），避免 credential helper 报 D-Bus 错误。注意 parent shell 被 abort 会杀掉 nohup 起的后台脚本。
+- [2026-12-20 17:44] [经验教训] TinyClaw Web 对话验证与远程 WS 修复：/api/ws 同源 — TinyClaw Web 对话实测的可复用方法：配置写在隔离 HOME 的 `~/.config/tiny_claw/config.json`（camelCase 字段：agent.model/providerFamily/apiKey/apiBase）；OpenAI 兼容 `/v1` 端点用 providerFamily=`openai` + model=`hy4flash`。启动：`HOME=<testhome> TINYCLAW_HTTP_PORT=18899 ./build-binaries/tiny_claw_aarch64_musl </dev/null`（默认进交互模式，stdin 关掉即可后台跑）。Web UI 同源聊天接口是 `ws://<host>:<http_port>/api/ws`（不是 gateway 的 18790/18791），发 JSON-RPC `{"jsonrpc":"2.0","id":"1","method":"agent.turn","params":{"message":"...","sessionKey":"..."}}`；`/api/status` 看模型，`/api/config` 确认 apiKey 被隐藏，`/api/sessions/{key}/messages` 查历史。纯 Python stdlib socket+base64+struct 即可做 WS 客户端，无需第三方库；测试客户端若直接关 TCP 不发 Close 帧，日志会出现无害的 `Chat WS error: Connection reset without closing handshake`。远程/LAN/云访问 WS 连不上的根因是 admin.html 硬编码 `window.location.hostname + ':18790'`；已把 `examples/admin.html` 与 `fpk/project/app/examples/admin.html` 两处改为 `window.location.host + '/api/ws'`（同源，跟随 HTTP 端口与 https→wss），只需开放 Web 一个端口，gateway `bind` 可保持 127.0.0.1。改完需重启进程让运行时读取新 examples/ 页面；fpk 包需下次打包才带上。实测运行实例 18899 提供的新页面发 agent.turn 得到正常模型回复。注意：dsh-memoir 收尾会把 PROJECT_MEMORY.md 重写成插件投影，`git status` 里的 `M PROJECT_MEMORY.md` 不是手工改动。
+- [2026-12-20 18:14] [经验教训] flex 纵向容器里 flex-basis:100% 会撑高；状态字段别在全局 catch 写 — CSS flex 布局踩坑：在 `display:flex; flex-direction:column` 的父容器里，子项用 `flex:0 0 100%` 的 flex-basis 作用于**主轴（这里是高度）**，会把该子项撑到父容器 100% 高（实测 TinyClaw chat-card 里的 `.chat-toolbar-context` 被撑到 480px，把消息区挤出卡片）。要让一个子项占满整行宽度但不改变高度，用 `width:100%; flex:0 0 auto` 而不是 `flex:0 0 100%`。另：前端全局 `catch` 里写业务状态字段（如"系统状态=错误"）会让任意下游渲染异常伪装成后端故障；正确做法是只让对应数据请求自己的 try/catch 拥有该状态字段，其他渲染异常只记 console。验证方式：浏览器里 stub 一个下游 render 函数抛错，确认顶部状态仍不被污染。
+- [2026-12-20 19:50] [经验教训] TinyClaw USER_DENIED_ERROR 的真实含义：审批超时而非断连 — TinyClaw 中 `USER_DENIED_ERROR: Action was denied by user` 常不是网络断连，而是 Agent 发起工具调用后发出 `action.plan_confirm` 等待审批；未点确认或 60s 超时即返回该错误，Web 端易被误读为“连接错误”。排查先看日志里是否有 `Tool loop turn`、`action.plan_confirm`、`Action denied`，再看进程/端口是否在。现有协议方法为 `session.confirm_action`（params: sessionKey/planId/confirmed），前端模态框由 `action.plan_confirm` 事件触发；反馈卡的 👍/👎/💬 是独立的 turn feedback，与工具审批无关。
+- [2026-12-20 20:29] [经验教训] serde tagged enum 的 SSE payload 需解包 data.data；全局统计别放在会话过滤后 — 前后端联调踩坑：Rust 端用 `#[serde(tag=\"type\", content=\"data\")]` 序列化事件时，SSE/WS 收到的是 `{"type":"x","data":{...}}` 两层结构；前端如果按扁平对象读 `data.session_id`/`data.plan_id` 会全 undefined，导致统计不更新、审批卡不弹、事件被误判为其他会话。前端务必先解包内层 `data.data`。另一个坑：全局累计统计（tokenUsageTotal、summaryStats）若在按当前会话过滤的事件处理函数里更新，会丢掉其他会话的事件；这类全局统计要在会话过滤之前处理。验证方法：浏览器里开 EventSource 抓 `e.data` 原文，或注入合成事件直接调处理函数看 DOM 数字是否变化。
+- [2026-12-20 21:00] [经验教训] CDP 定位审批卡不弹真因：eventTypes 漏注册 + 页面需刷新 — 用 CDP 实测定位审批卡最终根因：此前前端 SSE listener 的 `eventTypes` 数组没有注册 `action.plan_confirm` 和 `action.denied` 两个事件名，尽管 `handleSseChatEvent` 里有对应分支、eventLog 也显示事件到达，但 listener 根本没调用 handler，所以卡不弹（合成事件直接调 handler 的测试会误判为通过）。修复：在 eventTypes 列表里加入这两个事件名（两文件同步）。**关键教训：改 admin.html 的 JS 后必须刷新浏览器页面才生效；仅后端/文件改了而浏览器还开着旧页面，SSE 监听器仍是旧列表，会误以为修复无效。** 刷新后 CDP 完整验证：trace 显示 `handleSseChatEvent('action.plan_confirm')` → `showConfirmDialog()` → 审批卡出现（planId 正确、工具 exec pwd、👍赞成/👎反对），点赞成发出 `session.confirm_action`（planId/confirmed 正确）且卡片移除。`action.denied` 事件也能触发"操作已被拒绝"提示，取消按钮状态恢复正常。
+- [2026-12-20 21:22] [经验教训] 调试 WS 请求别用吞掉 send 的 stub；替换运行中二进制要先停进程 — 用 CDP/浏览器评测功能验证「点击后请求没到后端」时，若为了抓包把 `chatWs.send` 替换成 stub，请求会被吞掉，页面只显示本地的「✅ 已允许执行计划」假象，后端日志不会有 confirm_action——误判为前端没发送。验证真实链路时要么不 stub 直接点、直接看后端日志，要么 stub 里调用原始 send 转发。另：docker-musl-build.sh 编译成功后 `cp` 新二进制若报「文本文件忙」，是旧二进制正在运行，需先停旧进程再 cp 再启动。
+- [2026-12-20 22:51] [经验教训] WS 串行 await 死锁与 UTF-8 字节切片 panic 的排查范式 — 高价值排障经验：WebSocket 服务端若在同一循环里 `await` 处理耗时请求（如等待人工审批的 agent.turn），会阻塞 recv，导致客户端后续发的确认/取消请求永远读不到——表现为「前端显示已发送、后端日志却没有该请求、连接像死了（readyState 仍=1 但服务端不再收消息）」。排查铁证：对比前端 WS send 与后端 `Incoming JSON-RPC request` 日志、看 ws_connections 指标。修复范式：socket.split() 拆 reader/writer，reader 只负责 spawn 任务，响应走 mpsc 回写，绝不在 recv 循环里 await 慢操作。另：Rust 里 `&some_utf8_str[..N]` 按字节切片中文会 panic（char boundary），凡预览/截断一律用 `chars().take(N).collect::<String>()`；tokio worker panic 会 drop oneshot，把「审批等待」变成「拒绝」。CDP 验证真实链路时不要 stub `chatWs.send`（会吞请求制造假象）。
+- [2026-12-20 23:18] [经验教训] HTML 表单数字字段转 serde 类型；CDP 测试前确认强刷 — 前端表单向 Rust serde 后端 PATCH 配置时，HTML input 的 value 永远是字符串；后端字段若是 u16/u32 等数字类型（如 webhook.listen_port），空字符串会导致 422 `invalid type: string "", expected u16`，整批配置（包括同请求里的凭据）都保存失败。修复范式：前端按字段元数据把数字字段显式 `Number(value)`，空值给 0。另：CDP/browser_open 到同一 URL 可能命中 Chrome 缓存的旧 JS，改完页面后 `browser_open` 看到的还是旧函数；用 `location.reload(true)` 强刷，并用 `someFunction.toString().includes('新代码片段')` 确认加载的是新代码，否则会在旧代码上测试得出错误结论。
+- [2026-12-20 23:43] [经验教训] 别在后台 bash 运行时改脚本文件；容器编译成功但脚本报错的辨别 — 高价值教训：**不要在后台 bash 脚本正在运行时修改该脚本文件**——bash 是逐行/按块读取脚本的，运行中改文件会导致读取位置错位，报「未预期的符号附近有语法错误」等怪错，看起来像脚本坏了，但实际 docker 容器里的编译任务可能已成功完成。处理：等任务结束再改脚本；若已发生，先看容器日志/产物时间戳确认真实结果，再手动完成收尾（cp 产物、停容器），不要盲目重跑 8 分钟的编译。另：docker-musl-build.sh 用 `docker run -d --name` + `docker wait` 模式时，容器完成后是 Exited 状态，需显式 `docker stop`（幂等）并保留容器，符合用户「不要 --rm，用完停掉」的要求。
+- [2026-12-21 00:11] [经验教训] wss 客户端 musl 编译需 tokio-tungstenite 启用 rustls-tls；用 ss 验证长连接 — Rust musl 静态编译里凡是用 `connect_async` 连 `wss://` 的地方（QQ/钉钉/飞书 WebSocket gateway 等），`tokio-tungstenite` 必须显式启用 TLS feature，否则运行期报 `URL error: TLS support not compiled in`。musl/静态场景选 `features = ["rustls-tls-webpki-roots"]`（纯 rustls + webpki roots，无需系统 OpenSSL/native-tls），比 native-tls-vendored 更适合 Alpine。改 Cargo.toml features 后要同步更新 Cargo.lock（可在挂了本地 registry 缓存的容器里 `cargo update --offline -p <crate>:<version>`），再重新编译。判断 channel 是否真连上：有些 channel 源码几乎没有 info 日志，别只看日志——用 `ss -tnp | grep <pid>` 看是否有到服务端 443 的常驻 ESTAB 连接（QQ gateway  IP 段如 <QQ gateway IP>），再配合 API 层 getAppAccessToken 200 验证凭据/网络。验证渠道配置时不要把 access_token/app_secret 写进记忆或日志。
 
-## 2. provider 模块（v15.3.0-12 引入，核心改动）
+## 备注 Notes
 
-### 2.1 背景
-`0a142e5 feat(v15.3.0-12): provider trait (66 families), 5 IM channels, config persistence & WebUI panels` 一次性引入：provider trait、5 个 IM channel、配置持久化、WebUI 面板。其中 **provider 模块是核心**，从 ZeroClaw 的 provider 层精简移植而来，落在 `src/agent/provider.rs`（初始提交约 1318 行）。
-
-### 2.2 设计原则（文件头注释原意）
-只保留和 LLM API 对话真正相关的四件事：
-- **url** — family → 默认 base URL 表（`api_base` 可覆盖）
-- **key** — 一个认证方式开关（Bearer / x-api-key / none）
-- **modellist** — 配了 key 后动态 `GET {url}/models`
-- **modelID** — 配置的 model id，原样发给 API
-
-外加一个 **failback**：配置的 URL 失败时重试 family 默认 endpoint。
-**明确不移植**：routing、max_tokens 调优、context-window 探测/定价/catalog（这些属于 runtime）。
-
-### 2.3 关键类型与函数
-| 项 | 作用 |
-|---|---|
-| `AuthStyle` | `Bearer` / `XApiKey` / `None`，`default_headers()` 生成认证头 |
-| `ProviderSpec` | 一个 family 的静态描述：family / display / default_url / auth |
-| `LlmProvider` trait | provider 契约；transport（认证头、URL failback、JSON POST、model 列表）有默认实现，wire-format 细节交给各 family |
-| `ToolCallSpec` / `ChatReply` | 跨 wire format 归一化的工具调用 / 聊天回复 |
-| `CompatProvider` | OpenAI-compatible 家族（占绝大多数），`legacy_versioned_path` 仅 openai family 用 |
-| `AnthropicProvider` / `OllamaProvider` | 各自独立实现 |
-| `COMPAT_FAMILIES` | family → default_url 表（`src/agent/provider.rs` 约 742–1124 行，71 条 `ProviderSpec::new`，提交说明称 66 families） |
-| `resolve_spec(family)` | 别名归一化（kimi→moonshot、zhipu/glm-cn→glm、dashscope→qwen、volcengine→doubao 等）；Anthropic/Ollama 特殊处理 |
-| `family_from_model(model_id)` | 无显式 family 时按 model id 前缀猜（claude→anthropic、gpt/o1/o3→openai、deepseek、glm、qwen、kimi、grok、gemini、llama/qwen2.5/phi→ollama，兜底 openai） |
-| `build_provider(family, model_id, api_key, api_base)` | 组装 provider：显式 family 优先，否则猜；`api_base` 覆盖默认 URL |
-| `sanitize_base_url(raw)` | 清理误粘贴的粘连 api_base（两段 http(s) URL 拼一起），见 §3 |
-| `join_url(base, path)` | base + path 拼接（去掉重复斜杠） |
-
-### 2.4 配置形态（config.json / WebUI）
-```json
-{ "agent": { "apiBase": "http://172.16.130.54:17863/v1", "model": "cn:hy4flash", "provider": null } }
-```
-- `provider` 为 null 时走 `family_from_model` 猜测。
-- 实测用户环境：`apiBase` 干净、`provider=null`、`model=cn:hy4flash`（猜成 openai/compat family），后端 vLLM 在 `172.16.130.54:17863/v1`，`/v1/chat/completions` 与 `/v1/models` 均 HTTP 200。
-
----
-
-## 3. provider 相关 bug 修复线（15 → 16 → 17）
-
-> 教训：前两次（15/16）猜"配置粘连"修 `sanitize_base_url` 方向**全修错了地方**；真正根因在 17 才定位到。遇到"URL 粘连/拼错"要在**发送层实测抓真实 URL**，别只看配置猜。
-
-| 版本 | 提交 | 内容 |
-|---|---|---|
-| 15.3.0-15 | `66977cd` | chat WS 直连 gateway `:18790`（原来连错）；sanitize 粘连 apiBase |
-| 15.3.0-16 | `6fc5aab` | 加载/保存时修复粘连 apiBase，保留真实 endpoint |
-| 15.3.0-17 | `cc84346` | **真正根因**：`chat_path()` 契约修复（见下） |
-
-### 3.1 真正根因（cc84346，v15.3.0-17）
-- 报错：`error sending request for url (https://api.openai.com/v1http://172.16.130.54:17863/v1/chat/completions)`，配置却是干净的。
-- 根因：`CompatProvider::chat_path()` 返回 `self.chat_url()`（**完整 URL**），但 `post_json()`（provider.rs ~158 行）内部 `join_url(endpoint_base, path)` 又把 chat_path 拼到 endpoint base 上 → `https://api.openai.com/v1`（fallback base）+ `http://172.16.../v1/chat/completions`（完整 URL）粘连。聊天实际走 `chat_with_tools`（~620 行）`post_json(&self.chat_path(), ...)`；`simple_chat`（~434 行）也曾传 `chat_url()`。
-- 修复：`chat_path()` 改为返回**相对路径**（base 末尾已是 v1/v4 → `/chat/completions`；裸 host → `/v1/chat/completions`）；`chat_url()` 改为 `{base}{chat_path()}` 派生，两处不再漂移；`simple_chat` 统一用 `chat_path()`。
-- 回归测试：新增 `chat_path_is_relative_never_full_url` / `chat_url_no_double_v1_for_openai` / `build_provider_uses_configured_base_for_guessed_family`，provider 单测 **11/11 通过**。
-
-### 3.2 端到端验证方法（重要，以后照做）
-- 本地 CDP = `127.0.0.1:16002`（Chrome 157），WebUI = `http://127.0.0.1:18801/admin/admin.html`（curl `/api/config` 更直接）。
-- 运行实例属 `tinyclaw` 用户（`./tiny_claw`），zeroclaw 用户无 sudo，**无法替换**。
-- 验证法：用新编译二进制在临时 HOME 起实例——`TINYCLAW_HTTP_PORT=18899` + config `gateway.bind=0.0.0.0:18791`（避开 18790 占用）；写纯标准库 WS 客户端连 `ws://127.0.0.1:18791` 发 JSON-RPC `{"id":"1","method":"agent.turn","params":{"message":"你好","sessionKey":"..."}}`。
-- 修复前 → `NETWORK_ERROR` + 粘连 URL；修复后 → 正常 reply「你好！我是 TinyClaw…测试成功」。**铁证**。
-- 注意：admin.html 前端 WS 硬编码 `:18790`；CDP 技能脚本 `cdp_client.py` 旧版不支持 CDP_HOST，本地 16002 直接用 `CDP_PORT=16002`。
-
----
-
-## 4. 打包流程
-
-```bash
-# 交叉编译（x86 / arm，musl 静态）
-W=/vol1/@appshare/ZeroClaw/.zeroclaw/agents/zeroclaw/workspace/TinyClaw
-cd "$W"
-CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=x86_64-linux-musl-gcc \
-RUSTFLAGS='-C target-feature=+crt-static' \
-cargo build --release --target x86_64-unknown-linux-musl
-# arm 同理，换 aarch64-linux-musl-gcc / aarch64-unknown-linux-musl
-
-# 打 fpk（本地二进制放 build-binaries/，验包用 .fnpack-home 签名）
-cp target/x86_64-unknown-linux-musl/release/tiny_claw \
-   ../build-binaries/tiny_claw_x86_64_musl
-cd fpk && FNPACK=$(command -v fnpack) FNPACK_HOME=../.fnpack-home \
-  ./build.sh x86 15.3.0-N
-```
-- 验包：`tar -xzf dist/tinyclaw_15.3.0-N_x86.fpk` 查 `manifest`（version / `service_port=18801,18790`）+ `META-INF/`（checksums.json / developer.crt / signature.json）。
-- **必须签名**（未签名 CLI 安装会失败）；证书在 `workspace/.fnpack-home`。
-
----
-
-## 5. 操作备忘（踩坑）
-
-- **推送 GitHub 偶发超时**：`git -c http.version=HTTP/1.1 push origin master`，第一次常空输出超时，重试即可（15/16/17 三次都是第 2 次成功）。
-- **仓库已清理**（2026-12-20，commit `4ae83c2`）：移出 `.idea/` 和 `tarpaulin-report.json`（他人机器生成的覆盖率报告，含绝对路径+源码快照），加入 `.gitignore`；磁盘文件移到 `.cleanup-trash-20261220/`（可恢复）。
-- **本地垃圾**（被 gitignore，不进版本库）：`target/` 9.3G（编译缓存，别删）、`fpk/dist/`、`Cargo.lock.bak`、`admin_*.jpg`、`build.log`、`runtime.log/pid`。
-- **commit 线**：`0a142e5`(provider+channels 初始) → `66977cd`(15) → `6fc5aab`(16) → `cc84346`(17 根因) → `fcd57fb`(manifest 17) → `4ae83c2`(清理)。
-
----
-
-## 6. 复查命令速查
-
-```bash
-W=/vol1/@appshare/ZeroClaw/.zeroclaw/agents/zeroclaw/workspace/TinyClaw
-git -C "$W" log --oneline -8                     # 最近提交
-git -C "$W" status -sb                           # 同步状态
-grep -n 'fn chat_path\|fn chat_url' "$W/src/agent/provider.rs"   # provider 关键函数
-cd "$W" && cargo test agent::provider::tests --lib              # provider 单测（11 项）
-curl -s --noproxy '*' http://127.0.0.1:18801/api/config         # 运行实例配置
-curl -s --noproxy '*' http://127.0.0.1:18801/api/status         # 运行实例状态
-```
+- [2026-12-20 23:03] [备注] TinyClaw 三套通信系统关系：2 端口 + JSON-RPC 协议，Web 场景只需 HTTP — 向用户说明 TinyClaw 三套通信系统的关系（查证 src/main.rs、src/http/routes.rs、src/gateway/server.rs、src/tui/gateway_client.rs）：严格说是 2 个网络端口 + 1 种消息协议。HTTP 服务（TINYCLAW_HTTP_PORT，测试实例 18899）= 静态 admin.html + REST API（约 70 个 /api/* 端点）+ SSE 事件流 /api/events + 同源 WS /api/ws；独立 gateway WS（config.gateway.bind，默认 :18790）跑在另一个端口。同源 /api/ws 与独立 gateway WS 都调用同一个 handle_request()，分发完全相同的 JSON-RPC 2.0 方法（agent.turn / session.confirm_action / session.cancel / tools.list 等），所以 JSON-RPC 是协议层而非独立传输。用途：Web UI 场景只需 HTTP 一个端口（聊天走同源 WS、管理走 REST、事件走 SSE），gateway.bind 可保持 127.0.0.1:18790 不对外暴露；独立 gateway WS 主要服务内置 TUI（src/tui/gateway_client.rs 写死 ws://127.0.0.1:18790）和 webhook channel。结论：不是三套都要——Web 场景一套 HTTP 端口足够；若不用 TUI 理论上可砍掉 18790，但代码里 TUI/webhook 强依赖，不建议删。
+- [2026-12-20 23:24] [备注] TinyClaw PATCH 使用面盘点（手机WebView兼容，待改造） — 用户提醒：手机端老 WebView 真正不支持的是 PATCH（PUT/GET 实测可用，来自 crush-deploy 项目记忆 b449dbbb3deb 等）。据此盘点 TinyClaw 的 PATCH 使用面：前端 examples/admin.html（与 fpk/project/app/examples/admin.html 同步）共 7 处 `method:'PATCH'`：① /api/config 保存 Provider ② /api/config 保存 IM 通道 ③ /api/config 保存工作路径 ④ /api/config 配置编辑器保存 ⑤ /api/safety/config ⑥ /api/alerts/rules/{category}/{rule}?enabled= 切换告警规则 ⑦ /api/summarizer/config。后端 src/http/routes.rs 共 6 个 PATCH 路由：/api/config(config_patch)、/api/sessions/{id}(session_rename)、/api/preferences(preferences_update)、/api/alerts/rules/{category}/{rule}(alerts_rules_update)、/api/summarizer/config(summarizer_config_update)、/api/safety/config(safety_config_update)。后端已有 PUT 路由 5 个：/api/skills/{name}、/api/sessions/{id}/skills/{skill}、/api/sessions/{id}/notes/{note}、/api/sessions/{id}/instructions、/api/sessions/{id}/profile，前端也用 PUT 调它们（手机端应正常）。已向用户建议改造方案：后端给 6 个 PATCH 路由同时注册 PUT（复用 handler，不动逻辑），前端把 7 处 PATCH 改 PUT；涉及后端路由变更需重新编译二进制+强刷浏览器。本轮仅盘点，未改代码，等用户确认是否动手。

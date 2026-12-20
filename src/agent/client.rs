@@ -546,7 +546,7 @@ CONVERSATION TO SUMMARIZE:
         duration_ms: u64,
     ) {
         let preview = if output.len() > 200 {
-            format!("{}...", &output[..200])
+            format!("{}...", output.chars().take(200).collect::<String>())
         } else {
             output
         };
@@ -1013,7 +1013,8 @@ CONVERSATION TO SUMMARIZE:
                         tools: preview_tools,
                     });
                 }
-                match timeout(Duration::from_secs(60), confirm_rx).await {
+                // Give the user time to read the approval card and click (was 60s, too short).
+                match timeout(Duration::from_secs(300), confirm_rx).await {
                     Ok(Ok(true)) => true,
                     Ok(Ok(false)) => false,
                     _ => false,

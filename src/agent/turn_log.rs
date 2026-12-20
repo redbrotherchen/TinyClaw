@@ -58,7 +58,7 @@ impl TurnAction {
             }
             TurnAction::Response { preview, .. } => {
                 let preview = if preview.len() > 60 {
-                    format!("{}...", &preview[..60])
+                    format!("{}...", preview.chars().take(60).collect::<String>())
                 } else {
                     preview.clone()
                 };
@@ -109,7 +109,7 @@ impl TurnLog {
         let offset = self.offset_ms();
         // Truncate output preview to 200 chars
         let output_preview = if output.len() > 200 {
-            format!("{}...", &output[..200])
+            format!("{}...", output.chars().take(200).collect::<String>())
         } else {
             output.to_string()
         };
@@ -131,7 +131,7 @@ impl TurnLog {
         let offset = self.offset_ms();
         // Truncate preview
         let preview = if response.len() > 120 {
-            format!("{}...", &response[..120])
+            format!("{}...", response.chars().take(120).collect::<String>())
         } else {
             response.to_string()
         };

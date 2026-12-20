@@ -256,7 +256,7 @@ impl AgentRuntime {
                             offset_ms: 0,
                             action: TurnAction::Response {
                                 preview: if text.len() > 120 {
-                                    format!("{}...", &text[..120])
+                                    format!("{}...", text.chars().take(120).collect::<String>())
                                 } else {
                                     text.clone()
                                 },
@@ -349,7 +349,7 @@ impl AgentRuntime {
                             name: tool_call.name.clone(),
                             input: tool_call.arguments.clone(),
                             output_preview: if tool_result_str.len() > 200 {
-                                format!("{}...", &tool_result_str[..200])
+                                format!("{}...", tool_result_str.chars().take(200).collect::<String>())
                             } else {
                                 tool_result_str.clone()
                             },

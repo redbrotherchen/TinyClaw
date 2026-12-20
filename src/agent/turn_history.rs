@@ -82,8 +82,9 @@ impl TurnRecord {
     /// Set the response
     pub fn with_response(mut self, response: &str) -> Self {
         // Truncate response preview to 500 chars
-        self.response_preview = if response.len() > 500 {
-            format!("{}...", &response[..500])
+        let preview: String = response.chars().take(500).collect();
+        self.response_preview = if response.chars().count() > 500 {
+            format!("{}...", preview)
         } else {
             response.to_string()
         };
@@ -327,8 +328,11 @@ impl TurnHistoryManager {
         tools: Vec<ToolExecution>,
     ) -> TurnRecord {
         let mut turn = TurnRecord::new(session_id, user_message);
-        turn.response_preview = if response.len() > 500 {
-            format!("{}...", &response[..500])
+        // Slice by characters, not bytes: response is UTF-8 and a byte offset can
+        // land in the middle of a multibyte char (e.g. Chinese), which panics.
+        let preview: String = response.chars().take(500).collect();
+        turn.response_preview = if response.chars().count() > 500 {
+            format!("{}...", preview)
         } else {
             response.to_string()
         };
@@ -352,8 +356,12 @@ impl TurnHistoryManager {
         token_usage: Option<TokenUsage>,
     ) -> TurnRecord {
         let mut turn = TurnRecord::new(session_id, user_message);
-        turn.response_preview = if response.len() > 500 {
-            format!("{}...", &response[..500])
+        // Slice by chars, not bytes: UTF-8 byte offset can split a multibyte
+        // character (e.g. Chinese) and panic the tokio worker.
+        let preview_len = response.chars().count();
+        let preview: String = response.chars().take(500).collect();
+        turn.response_preview = if preview_len > 500 {
+            format!("{}...", preview)
         } else {
             response.to_string()
         };
@@ -379,8 +387,9 @@ impl TurnHistoryManager {
     ) -> TurnRecord {
         let mut turn = TurnRecord::new(session_id, user_message);
         turn.id = turn_id.to_string(); // Use pre-generated turn_id
-        turn.response_preview = if response.len() > 500 {
-            format!("{}...", &response[..500])
+        let preview: String = response.chars().take(500).collect();
+        turn.response_preview = if response.chars().count() > 500 {
+            format!("{}...", preview)
         } else {
             response.to_string()
         };

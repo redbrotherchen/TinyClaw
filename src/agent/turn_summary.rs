@@ -88,7 +88,7 @@ impl ToolExecutionSummary {
                 if lines > 1 {
                     format!("{} lines", lines)
                 } else if output.len() > 60 {
-                    format!("{}...", &output[..57])
+                    format!("{}...", output.chars().take(57).collect::<String>())
                 } else {
                     output.to_string()
                 }

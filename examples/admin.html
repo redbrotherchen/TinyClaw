@@ -23,22 +23,30 @@
         }
         header {
             background: rgba(255,255,255,0.1);
-            padding: 20px;
-            border-radius: 12px;
-            margin-bottom: 20px;
+            padding: 5px 12px;
+            border-radius: 8px;
+            margin-bottom: 10px;
             backdrop-filter: blur(10px);
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 10px;
         }
         h1 {
-            font-size: 28px;
+            font-size: 16px;
             color: #00d9ff;
+            margin: 0;
+            line-height: 1.25;
+        }
+        .header-actions .btn {
+            padding: 4px 9px;
+            font-size: 11px;
+            margin-top: 0;
         }
         .version {
             color: #888;
-            font-size: 14px;
-            margin-top: 5px;
+            font-size: 11px;
+            margin-top: 2px;
         }
         .header-actions {
             display: flex;
@@ -1567,7 +1575,8 @@
         
         /* Chat functionality */
         .chat-card {
-            height: 520px;
+            height: calc(100vh - 150px);
+            min-height: 420px;
             display: flex;
             flex-direction: column;
         }
@@ -1627,25 +1636,44 @@
             margin-left: 8px;
         }
         .chat-messages {
-            flex: 1;
+            flex: 1 1 auto;
+            min-height: 0;
             overflow-y: auto;
             padding: 15px;
             background: rgba(0,0,0,0.25);
             border-radius: 8px;
             margin-bottom: 12px;
-            max-height: 360px;
         }
         .chat-toolbar {
             display: flex;
+            flex-wrap: wrap;
             gap: 8px;
             margin-bottom: 10px;
             align-items: center;
         }
         .chat-search-box {
-            flex: 1;
+            flex: 1 1 220px;
+            min-width: 180px;
             display: flex;
             gap: 8px;
             align-items: center;
+        }
+        /* Context stats: left-aligned under the search row, never off-screen */
+        .chat-toolbar-context {
+            width: 100%;
+            flex: 0 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: flex-start;
+            text-align: left;
+        }
+        .chat-toolbar-context .chat-btn-icon { margin-left: auto; }
+        @media (max-width: 720px) {
+            .chat-toolbar-context .chat-btn-icon { margin-left: 0; }
+            .chat-status { gap: 6px; }
+            .chat-toolbar-context { gap: 6px; }
         }
         .chat-search-input {
             flex: 1;
@@ -1983,6 +2011,10 @@
         .chat-input-container {
             display: flex;
             gap: 10px;
+            margin-top: auto;
+            flex: 0 0 auto;
+            padding-top: 4px;
+            border-top: 1px solid rgba(255,255,255,0.08);
         }
         .chat-input-container input {
             flex: 1;
@@ -2154,86 +2186,60 @@
             background: rgba(255,82,82,0.2);
         }
 
-        /* Feedback buttons for assistant messages */
-        .feedback-container {
+        /* Inline approval card for pending tool execution (replaces feedback card) */
+        .approval-container {
             display: flex;
-            align-items: center;
+            flex-direction: column;
+            align-items: flex-start;
             gap: 8px;
-            margin-top: 12px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(255,255,255,0.1);
+            margin: 10px 0;
+            padding: 10px 12px;
+            border: 1px solid rgba(255,170,50,0.35);
+            background: rgba(255,170,50,0.06);
+            border-radius: 8px;
         }
-        .feedback-btn {
+        .approval-title {
+            color: #ffb74d;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .approval-tools {
+            width: 100%;
+            font-size: 12px;
+            color: #ccc;
+        }
+        .approval-tools pre {
+            margin: 4px 0 0;
+            padding: 6px 8px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 4px;
+            max-height: 120px;
+            overflow: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .approval-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .approval-btn {
             background: rgba(255,255,255,0.1);
             border: 1px solid rgba(255,255,255,0.2);
             border-radius: 6px;
             padding: 6px 12px;
-            font-size: 14px;
+            font-size: 13px;
             cursor: pointer;
             transition: all 0.2s;
             color: #888;
         }
-        .feedback-btn:hover {
-            background: rgba(255,255,255,0.15);
-            border-color: rgba(255,255,255,0.3);
-            color: #eee;
-        }
-        .feedback-btn.active-positive {
-            background: rgba(34,197,94,0.2);
-            border-color: rgba(34,197,94,0.4);
-            color: #22c55e;
-        }
-        .feedback-btn.active-negative {
-            background: rgba(239,68,68,0.2);
-            border-color: rgba(239,68,68,0.4);
-            color: #ef4444;
-        }
-        .feedback-comment-container {
-            display: none;
-            margin-top: 8px;
-        }
-        .feedback-comment-container.show {
-            display: block;
-        }
-        .feedback-comment-input {
-            width: 100%;
-            padding: 8px 12px;
-            background: rgba(0,0,0,0.3);
-            border: 1px solid rgba(255,255,255,0.2);
-            border-radius: 6px;
-            color: #eee;
-            font-size: 13px;
-            resize: none;
-            min-height: 60px;
-        }
-        .feedback-comment-input:focus {
-            outline: none;
-            border-color: #00d9ff;
-        }
-        .feedback-submit-btn {
-            margin-top: 8px;
-            padding: 6px 16px;
-            background: rgba(0,217,255,0.2);
-            border: 1px solid rgba(0,217,255,0.3);
-            border-radius: 6px;
-            color: #00d9ff;
-            font-size: 12px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .feedback-submit-btn:hover {
-            background: rgba(0,217,255,0.3);
-        }
-        .feedback-sent {
-            color: #22c55e;
-            font-size: 12px;
-            margin-top: 8px;
-        }
-        .feedback-error {
-            color: #ef4444;
-            font-size: 12px;
-            margin-top: 8px;
-        }
+        .approval-btn:hover { background: rgba(255,255,255,0.15); color: #eee; }
+        .approval-btn-approve { color: #22c55e; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.12); }
+        .approval-btn-approve:hover { background: rgba(34,197,94,0.22); }
+        .approval-btn-deny { color: #ef4444; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
+        .approval-btn-deny:hover { background: rgba(239,68,68,0.22); }
+        .approval-hint { color: #888; font-size: 11px; }
+        .approval-done { color: #888; font-size: 12px; }
 
         /* ===== Sidebar layout (v2) ===== */
         body { overflow: hidden; }
@@ -2835,6 +2841,15 @@
                     <div class="stat">
                         <span class="stat-label">Exec 工具</span>
                         <span class="stat-value" id="execEnabled">-</span>
+                    </div>
+                    <div style="margin-top:14px;border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;">
+                        <label for="workspacePath" style="display:block;color:#888;font-size:13px;margin-bottom:6px;">工作路径 (agent.workspace)</label>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <input id="workspacePath" type="text" placeholder="留空表示使用默认工作路径" style="flex:1;min-width:220px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;font-size:13px;" />
+                            <button class="btn" style="padding:8px 14px;font-size:12px;margin-top:0;" onclick="saveWorkspaceConfig()">💾 保存</button>
+                            <button class="btn btn-secondary" style="padding:8px 14px;font-size:12px;margin-top:0;" onclick="loadWorkspaceConfig()">↺ 重载</button>
+                        </div>
+                        <div id="workspaceMsg" style="color:#888;font-size:12px;margin-top:6px;"></div>
                     </div>
                 </div>
             </div>
@@ -3648,7 +3663,7 @@
                 if (key) cfg.agent.apiKey = key;
                 if (fam) cfg.agent.providerFamily = fam;
                 const resp = await fetch(API_BASE + '/api/config', {
-                    method: 'PATCH',
+                    method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(cfg)
                 });
@@ -3713,7 +3728,15 @@
                     const name = el.getAttribute('data-im');
                     const field = el.getAttribute('data-field');
                     if (!channels[name]) channels[name] = [{}];
-                    channels[name][0][field] = el.type === 'checkbox' ? el.checked : el.value;
+                    let value = el.type === 'checkbox' ? el.checked : el.value;
+                    // Numeric fields (e.g. webhook.listen_port: u16) must be sent as
+                    // numbers; an empty string causes a 422 deserialize error.
+                    const def = (IM_FIELDS[name] || []).find(f => f[0] === field);
+                    if (def && def[2] === 'number') {
+                        value = value === '' ? 0 : Number(value);
+                        if (!Number.isFinite(value)) value = 0;
+                    }
+                    channels[name][0][field] = value;
                 });
                 // Preserve extra instances beyond the first (multi-alias setups).
                 for (const name of Object.keys(channels)) {
@@ -3722,7 +3745,7 @@
                 }
                 cfg.channels = channels;
                 const resp = await fetch(API_BASE + '/api/config', {
-                    method: 'PATCH',
+                    method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(cfg)
                 });
@@ -3742,6 +3765,7 @@
                 loadProviderConfig();
             }
             if (id === 'imchannels') loadImConfig();
+            if (id === 'gateway') loadWorkspaceConfig();
         };
 
 
@@ -3822,10 +3846,55 @@
             return response.json();
         }
         
+        function setWorkspaceMsg(text, ok) {
+            const el = document.getElementById('workspaceMsg');
+            if (el) { el.textContent = text; el.style.color = ok ? '#22c55e' : '#ef4444'; }
+        }
+        async function loadWorkspaceConfig() {
+            try {
+                const resp = await fetch(API_BASE + '/api/config');
+                const data = await resp.json();
+                const ws = data.agent && data.agent.workspace;
+                document.getElementById('workspacePath').value = ws || '';
+                setWorkspaceMsg('已加载当前工作路径', true);
+            } catch (e) {
+                setWorkspaceMsg('加载失败: ' + e.message, false);
+            }
+        }
+        async function saveWorkspaceConfig() {
+            try {
+                const resp = await fetch(API_BASE + '/api/config');
+                let cfg = await resp.json();
+                const value = document.getElementById('workspacePath').value.trim();
+                cfg.agent = cfg.agent || {};
+                cfg.agent.workspace = value || null;
+                const put = await fetch(API_BASE + '/api/config', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(cfg)
+                });
+                if (!put.ok) throw new Error('HTTP ' + put.status + ' ' + (await put.text()));
+                setWorkspaceMsg('已保存工作路径（重启后生效）', true);
+            } catch (e) {
+                setWorkspaceMsg('保存失败: ' + e.message, false);
+            }
+        }
+
         async function refreshData() {
             try {
-                // Fetch status
-                const status = await fetchJSON(API_BASE + '/api/status');
+                // Fetch status — this single call owns the top "状态" row.
+                let status;
+                try {
+                    status = await fetchJSON(API_BASE + '/api/status');
+                    const statusEl = document.getElementById('status');
+                    statusEl.textContent = '运行中';
+                    statusEl.className = 'stat-value status-ok';
+                } catch (e) {
+                    const statusEl = document.getElementById('status');
+                    statusEl.textContent = '错误';
+                    statusEl.className = 'stat-value status-error';
+                    throw e;
+                }
                 document.getElementById('version').textContent = status.version;
                 document.getElementById('uptime').textContent = formatUptime(status.uptime_seconds);
                 document.getElementById('sessions').textContent = status.sessions;
@@ -4052,9 +4121,9 @@
                 drawMainChart();
                 
             } catch (error) {
-                console.error('Failed to fetch data:', error);
-                document.getElementById('status').textContent = '错误';
-                document.getElementById('status').className = 'stat-value status-error';
+                // A UI rendering error here must NOT be reported as a system failure.
+                // The top "状态" row reflects only the /api/status result below.
+                console.error('Failed to refresh admin UI data:', error);
             }
         }
         
@@ -5609,7 +5678,7 @@
             };
             try {
                 const resp = await fetch(API_BASE + '/api/safety/config', {
-                    method: 'PATCH',
+                    method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload),
                 });
@@ -6433,7 +6502,7 @@
 
         async function toggleAlertRule(category, ruleName, enable) {
             try {
-                const resp = await fetch(API_BASE + '/api/alerts/rules/' + category + '/' + ruleName + '?enabled=' + enable, { method: 'PATCH' });
+                const resp = await fetch(API_BASE + '/api/alerts/rules/' + category + '/' + ruleName + '?enabled=' + enable, { method: 'PUT' });
                 const data = await resp.json();
                 if (data.success) {
                     showAlertRules(); // Refresh the rules display
@@ -7105,7 +7174,7 @@
             
             try {
                 const resp = await fetch(API_BASE + '/api/summarizer/config', {
-                    method: 'PATCH',
+                    method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ enabled, minMessages, tokenThreshold })
                 });
@@ -7609,7 +7678,7 @@
                 }
                 
                 const resp = await fetch(API_BASE + '/api/config', {
-                    method: 'PATCH',
+                    method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(configData)
                 });
@@ -7963,6 +8032,9 @@
         let chatReconnectAttempts = 0;
         const maxChatReconnectAttempts = 5;
         let chatCurrentSession = 'main';
+        // Session key used by the most recent agent.turn; SSE events from the
+        // agent may carry this rather than the selector's session id.
+        let activeTurnSession = null;
         // Per-session message histories (loaded from gateway)
         const chatMessageHistories = {};
         // Pending history request IDs
@@ -7984,17 +8056,19 @@
                 <div class="chat-status">
                     <span class="status-dot" id="chatWsStatus"></span>
                     <span id="chatWsStatusText">连接中...</span>
+                    <button class="btn btn-small" onclick="initChatWebSocket()" title="重连 WebSocket">重连</button>
                     <select id="chatSessionSelect" class="chat-session-select" onchange="onChatSessionChange()">
                         <option value="main">main (默认)</option>
                     </select>
                     <span id="chatLoadingIndicator" class="chat-loading-indicator" style="display:none;">加载中...</span>
-                    <button class="btn btn-small" onclick="initChatWebSocket()" style="margin-left: auto; padding: 4px 8px; font-size: 11px;">重连</button>
                 </div>
                 <div class="chat-toolbar">
                     <div class="chat-search-box">
                         <input type="text" class="chat-search-input" id="chatSearchInput" placeholder="搜索消息..." oninput="onChatSearchInput()">
                         <span class="chat-search-count" id="chatSearchCount"></span>
                     </div>
+                </div>
+                <div class="chat-toolbar chat-toolbar-context">
                     <div class="token-stats" id="tokenUsageDisplay" title="Token 使用量统计">
                         <div class="token-stat">
                             <span class="token-stat-label">输入:</span>
@@ -8007,20 +8081,6 @@
                         <div class="token-stat">
                             <span class="token-stat-label">总计:</span>
                             <span class="token-stat-value token-total">0</span>
-                        </div>
-                    </div>
-                    <div class="summary-stats" id="summaryUsageDisplay" title="上下文摘要统计">
-                        <div class="summary-stat">
-                            <span class="summary-stat-label">摘要:</span>
-                            <span class="summary-stat-value summary-count">0</span>
-                        </div>
-                        <div class="summary-stat">
-                            <span class="summary-stat-label">消息:</span>
-                            <span class="summary-stat-value summary-messages">0</span>
-                        </div>
-                        <div class="summary-stat">
-                            <span class="summary-stat-label">压缩:</span>
-                            <span class="summary-stat-value summary-ratio">0%</span>
                         </div>
                     </div>
                     <button class="chat-btn-icon clear" onclick="clearChatMessages()" title="清空聊天">清空</button>
@@ -8060,11 +8120,12 @@
         }
 
         function initChatWebSocket() {
+            // Same-origin WebSocket: use the exact host/port that served this
+            // page, so LAN / reverse-proxy / cloud access only needs the HTTP
+            // port open. /api/ws dispatches the same JSON-RPC methods as the
+            // standalone gateway port, but works through proxies and HTTPS.
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            // Connect directly to the gateway WS port. The browser reaches the
-            // NAS by hostname; the gateway must bind 0.0.0.0:18790 and fnOS must
-            // expose that port. Do NOT use the HTTP launcher port here.
-            const wsUrl = protocol + '//' + window.location.hostname + ':18790';
+            const wsUrl = protocol + '//' + window.location.host + '/api/ws';
             
             updateChatStatus('connecting');
             
@@ -8152,6 +8213,19 @@
             if (data.error) {
                 addChatMessage('错误: ' + data.error.message, 'error');
             } else if (data.result) {
+                // session.cancel response: restore UI state immediately (do not rely on SSE)
+                if (data.result.cancelled !== undefined || (data.result.success && 'cancelled' in data.result)) {
+                    hideActivityIndicator();
+                    hideConfirmDialog();
+                    showChatCancelButton(false);
+                    streamMsgElementReset();
+                    addChatMessage(data.result.cancelled ? '✅ 已取消当前请求' : '当前没有正在执行的请求', 'system');
+                    return;
+                }
+                if (data.result.confirmed !== undefined) {
+                    // session.confirm_action response - card already removed by confirmAction
+                    return;
+                }
                 const text = data.result.text || JSON.stringify(data.result, null, 2);
                 const turnId = data.result.turn_id || null;
                 if (text) {
@@ -8255,24 +8329,8 @@
                 ? '<button class="msg-copy-btn" onclick="copyMessageContent(this, \'' + escapeHtml(rawContent.replace(/'/g, "\\'").replace(/\n/g, '\\n')) + '\')" title="复制">复制</button>' 
                 : '';
             
-            // Add feedback buttons for assistant messages
-            let feedbackHtml = '';
-            if (type === 'assistant' && turnId) {
-                feedbackHtml = `
-                    <div class="feedback-container" data-turn-id="${turnId}">
-                        <span style="color: #666; font-size: 12px;">反馈:</span>
-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_up')" title="有帮助">👍</button>
-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_down')" title="没帮助">👎</button>
-                        <button class="feedback-btn" onclick="toggleFeedbackComment(this)" title="添加评论">💬</button>
-                        <div class="feedback-comment-container">
-                            <textarea class="feedback-comment-input" placeholder="添加评论（可选）..." maxlength="500"></textarea>
-                            <button class="feedback-submit-btn" onclick="submitFeedbackWithComment(this, '${turnId}')">提交反馈</button>
-                        </div>
-                    </div>
-                `;
-            }
             
-            msg.innerHTML = copyBtn + '<div class="msg-role">' + role + ' <span class="msg-time">' + time + '</span></div><div class="msg-content">' + displayContent + '</div>' + feedbackHtml;
+            msg.innerHTML = copyBtn + '<div class="msg-role">' + role + ' <span class="msg-time">' + time + '</span></div><div class="msg-content">' + displayContent + '</div>';
             container.appendChild(msg);
             container.scrollTop = container.scrollHeight;
         }
@@ -8295,102 +8353,6 @@
                     btn.textContent = '复制';
                 }, 1500);
             });
-        }
-
-        /// Handle feedback button click (thumbs up/down)
-        async function handleFeedback(btn, turnId, rating) {
-            const sessionId = chatCurrentSession || 'main';
-            
-            // Update button states
-            const container = btn.closest('.feedback-container');
-            const buttons = container.querySelectorAll('.feedback-btn');
-            buttons.forEach(b => {
-                b.classList.remove('active-positive', 'active-negative');
-            });
-            
-            // Set active state
-            if (rating === 'thumbs_up') {
-                btn.classList.add('active-positive');
-            } else if (rating === 'thumbs_down') {
-                btn.classList.add('active-negative');
-            }
-            
-            try {
-                const response = await fetch(API_BASE + '/api/feedback', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        turn_id: turnId,
-                        session_id: sessionId,
-                        rating: rating
-                    })
-                });
-                
-                const data = await response.json();
-                
-                if (data.success) {
-                    showToast('success', '反馈已提交');
-                } else {
-                    showToast('error', data.error || '提交失败');
-                }
-            } catch (e) {
-                console.error('Feedback submission failed:', e);
-                showToast('error', '提交失败');
-            }
-        }
-
-        /// Toggle feedback comment input
-        function toggleFeedbackComment(btn) {
-            const container = btn.closest('.feedback-container');
-            const commentContainer = container.querySelector('.feedback-comment-container');
-            commentContainer.classList.toggle('show');
-        }
-
-        /// Submit feedback with comment
-        async function submitFeedbackWithComment(btn, turnId) {
-            const container = btn.closest('.feedback-container');
-            const commentInput = container.querySelector('.feedback-comment-input');
-            const comment = commentInput.value.trim();
-            
-            // Determine rating from active button
-            let rating = 'neutral';
-            const activePositive = container.querySelector('.feedback-btn.active-positive');
-            const activeNegative = container.querySelector('.feedback-btn.active-negative');
-            
-            if (activePositive) {
-                rating = 'thumbs_up';
-            } else if (activeNegative) {
-                rating = 'thumbs_down';
-            }
-            
-            const sessionId = chatCurrentSession || 'main';
-            
-            try {
-                const response = await fetch(API_BASE + '/api/feedback', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        turn_id: turnId,
-                        session_id: sessionId,
-                        rating: rating,
-                        comment: comment || null
-                    })
-                });
-                
-                const data = await response.json();
-                
-                if (data.success) {
-                    showToast('success', '反馈已提交');
-                    // Hide comment input
-                    container.querySelector('.feedback-comment-container').classList.remove('show');
-                    commentInput.value = '';
-                } else {
-                    showToast('error', data.error || '提交失败');
-                }
-            } catch (e) {
-                console.error('Feedback submission failed:', e);
-                showToast('error', '提交失败');
-            }
         }
 
         /// Format token count with K suffix for large numbers
@@ -8595,11 +8557,18 @@
                 params: { message: message, sessionKey: chatCurrentSession }
             };
             
+            activeTurnSession = chatCurrentSession;
             chatWs.send(JSON.stringify(request));
         }
         
         /// Cancel the ongoing agent turn
         function cancelChatTurn() {
+            // Restore input immediately so the UI never stays stuck on 取消
+            hideActivityIndicator();
+            hideConfirmDialog();
+            showChatCancelButton(false);
+            streamMsgElementReset();
+            addChatMessage('✅ 已发送取消请求', 'system');
             if (!chatWs || chatWs.readyState !== WebSocket.OPEN) {
                 return;
             }
@@ -8613,6 +8582,12 @@
             chatWs.send(JSON.stringify(request));
         }
         
+        /// Reset streaming message state
+        function streamMsgElementReset() {
+            streamingMsgElement = null;
+            streamingTextBuffer = '';
+        }
+
         /// Show or hide the cancel button
         function showChatCancelButton(show) {
             const cancelBtn = document.getElementById('chatCancelBtn');
@@ -8730,8 +8705,39 @@
         function handleSseChatEvent(eventType, data) {
             const eventSessionId = data.session_id;
             
-            // Only process if this event is for the currently viewed chat session
-            if (eventSessionId && eventSessionId !== chatCurrentSession) {
+            // Cancellation / denial must always restore the input, even if the event
+            // arrives with a session id that differs from the current selector.
+            if (eventType === 'turn.cancelled' || eventType === 'action.denied') {
+                hideActivityIndicator();
+                hideConfirmDialog();
+                showChatCancelButton(false);
+                streamMsgElementReset();
+                addChatMessage(eventType === 'turn.cancelled' ? '[已取消]' : '🚫 操作已被拒绝（超时或用户取消）', 'system');
+                return;
+            }
+            
+            // Approval prompts must never be silently dropped by a session mismatch;
+            // a missed prompt just times out and frustrates the user.
+            if (eventType === 'action.plan_confirm' && data.plan_id && data.tools) {
+                showConfirmDialog(data.plan_id, data.tools, data.session_id);
+                return;
+            }
+            
+            // Global stats are cumulative across all sessions — process them before
+            // the current-session filter, otherwise events from other sessions are dropped.
+            if (eventType === 'turn.usage' && eventSessionId) {
+                updateTokenUsage(eventSessionId, data.input_tokens, data.output_tokens, data.total_tokens);
+                return;
+            }
+            if (eventType === 'context.summarized' && eventSessionId) {
+                updateSummaryStats(eventSessionId, data.messages_summarized, data.original_tokens, data.summary_tokens, data.compression_ratio);
+                return;
+            }
+            
+            // Accept events for the currently viewed session OR the session used
+            // by the most recent turn (the two can differ when the selector is
+            // refreshed or a custom session key was used).
+            if (eventSessionId && eventSessionId !== chatCurrentSession && eventSessionId !== activeTurnSession) {
                 return; // Ignore events for other sessions
             }
             
@@ -8810,7 +8816,6 @@
                 // Context health event - update health badge and show toast
                 const levelEmoji = data.level_emoji || '🟢';
                 const levelDisplay = data.level_display || data.level || 'Healthy';
-                showToast(levelEmoji + ' 上下文健康: ' + levelDisplay + ' (' + data.health_score + '/100)', 'info');
                 // Update the badge if visible
                 const badge = document.getElementById('ctxHealthBadge');
                 if (badge) {
@@ -8832,11 +8837,9 @@
                 updateQualityPanel(data);
             } else if (eventType === 'agent.self_evaluation' && data.session_id) {
                 // Self-evaluation event - show toast notification and log
-                showToast('📊 评估: ' + (data.overall_score * 100).toFixed(0) + '%', 'info');
             } else if (eventType === 'skill.recommended' && data.session_id && data.recommendations) {
                 // Skill recommendation event - show toast with recommended skills
                 const recNames = data.recommendations.map(r => r.skill_name).join(', ');
-                showToast('💡 推荐技能: ' + recNames, 'info');
                 // Update recommendations panel if the session matches
                 const recsSessionSelect = document.getElementById('recsSessionSelect');
                 if (recsSessionSelect && recsSessionSelect.value === data.session_id) {
@@ -8978,82 +8981,52 @@
 
         /// Current confirmation state
         let currentConfirmPlanId = null;
+        let currentConfirmSession = null;
 
-        /// Show action confirmation dialog - user must confirm or deny tool execution
-        function showConfirmDialog(planId, tools) {
-            // Remove existing dialog if any
+        /// Show inline approval card for pending tool execution (in chat messages)
+        function showConfirmDialog(planId, tools, sessionId) {
             hideConfirmDialog();
-
             currentConfirmPlanId = planId;
-
-            // Build tools HTML
+            currentConfirmSession = sessionId || chatCurrentSession;
+            const container = document.getElementById('chatMessages');
+            if (!container) return;
             let toolsHtml = '';
-            tools.forEach((tool, index) => {
+            (tools || []).forEach((tool, index) => {
                 const argsStr = JSON.stringify(tool.input || {}, null, 2);
                 const argsPreview = argsStr.length > 300 ? argsStr.substring(0, 300) + '...' : argsStr;
-                toolsHtml += '<div class="action-confirm-tool">';
-                toolsHtml += '<div class="action-confirm-tool-header">';
-                toolsHtml += '<span class="action-confirm-tool-num">' + (index + 1) + '</span>';
-                toolsHtml += '<span class="action-confirm-tool-name">🔧 ' + escapeHtml(tool.name) + '</span>';
-                toolsHtml += '</div>';
-                toolsHtml += '<div class="action-confirm-tool-args"><pre>' + escapeHtml(argsPreview) + '</pre></div>';
-                toolsHtml += '</div>';
+                toolsHtml += '<div>🔧 ' + (index + 1) + '. ' + escapeHtml(tool.name) + '</div><pre>' + escapeHtml(argsPreview) + '</pre>';
             });
-
-            const dialogHtml = `
-                <div class="action-confirm-overlay active" id="actionConfirmOverlay">
-                    <div class="action-confirm-dialog">
-                        <div class="action-confirm-header">
-                            <span class="action-confirm-icon">⏳</span>
-                            <div>
-                                <div class="action-confirm-title">确认执行计划</div>
-                                <div class="action-confirm-subtitle">AI 代理请求执行以下操作，请确认</div>
-                            </div>
-                        </div>
-                        <div class="action-confirm-tools">${toolsHtml}</div>
-                        <div class="action-confirm-hint">⏱️ 如果不选择，系统将在 60 秒后自动拒绝</div>
-                        <div class="action-confirm-actions">
-                            <button class="action-confirm-btn action-confirm-btn-deny" onclick="confirmAction('${planId}', false)">🚫 拒绝</button>
-                            <button class="action-confirm-btn action-confirm-btn-confirm" onclick="confirmAction('${planId}', true)">✅ 允许执行</button>
-                        </div>
-                    </div>
-                </div>
-            `;
-
-            document.body.insertAdjacentHTML('beforeend', dialogHtml);
-
-            // Click on overlay background = deny
-            const overlay = document.getElementById('actionConfirmOverlay');
-            if (overlay) {
-                overlay.addEventListener('click', function(e) {
-                    if (e.target === overlay) {
-                        confirmAction(planId, false);
-                    }
-                });
-            }
-
-            // Escape key = deny
-            const escHandler = function(e) {
-                if (e.key === 'Escape') {
-                    confirmAction(planId, false);
-                    document.removeEventListener('keydown', escHandler);
-                }
-            };
-            document.addEventListener('keydown', escHandler);
+            const cardHtml =
+                '<div class="approval-container" id="actionConfirmCard" data-plan-id="' + escapeHtml(planId) + '">' +
+                '<div class="approval-title">⏳ 请求执行审批</div>' +
+                '<div class="approval-tools">' + toolsHtml + '</div>' +
+                '<div class="approval-actions">' +
+                '<button class="approval-btn approval-btn-approve" onclick="confirmAction(\'' + planId + '\', true)">👍 赞成</button>' +
+                '<button class="approval-btn approval-btn-deny" onclick="confirmAction(\'' + planId + '\', false)">👎 反对</button>' +
+                '</div>' +
+                '<div class="approval-hint">⏱️ 60 秒内未选择将自动拒绝</div>' +
+                '</div>';
+            container.insertAdjacentHTML('beforeend', cardHtml);
+            container.scrollTop = container.scrollHeight;
         }
 
-        /// Hide the confirmation dialog
+        /// Hide the inline approval card
         function hideConfirmDialog() {
-            const overlay = document.getElementById('actionConfirmOverlay');
-            if (overlay) {
-                overlay.remove();
-            }
+            const card = document.getElementById('actionConfirmCard');
+            if (card) card.remove();
             currentConfirmPlanId = null;
+            currentConfirmSession = null;
         }
 
         /// Send confirmation response via WebSocket
         function confirmAction(planId, confirmed) {
             hideConfirmDialog();
+            // Restore input state on denial; on approval the agent continues streaming
+            if (!confirmed) {
+                hideActivityIndicator();
+                showChatCancelButton(false);
+                streamMsgElementReset();
+            }
 
             if (!chatWs || chatWs.readyState !== WebSocket.OPEN) {
                 addChatMessage('WebSocket 未连接，无法发送确认', 'error');
@@ -9063,7 +9036,7 @@
             const request = {
                 id: String(chatMessageId++),
                 method: 'session.confirm_action',
-                params: { sessionKey: chatCurrentSession, planId: planId, confirmed: confirmed }
+                params: { sessionKey: currentConfirmSession || chatCurrentSession, planId: planId, confirmed: confirmed }
             };
 
             chatWs.send(JSON.stringify(request));
@@ -9164,22 +9137,6 @@
                 contentDiv.innerHTML = displayContent;
             }
             
-            // Add feedback buttons for assistant messages
-            if (type === 'assistant' && turnId) {
-                const feedbackHtml = `
-                    <div class="feedback-container" data-turn-id="${turnId}">
-                        <span style="color: #666; font-size: 12px;">反馈:</span>
-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_up')" title="有帮助">👍</button>
-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_down')" title="没帮助">👎</button>
-                        <button class="feedback-btn" onclick="toggleFeedbackComment(this)" title="添加评论">💬</button>
-                        <div class="feedback-comment-container">
-                            <textarea class="feedback-comment-input" placeholder="添加评论（可选）..." maxlength="500"></textarea>
-                            <button class="feedback-submit-btn" onclick="submitFeedbackWithComment(this, '${turnId}')">提交反馈</button>
-                        </div>
-                    </div>
-                `;
-                msgElement.insertAdjacentHTML('beforeend', feedbackHtml);
-            }
             
             // Add to history
             addChatMessageToHistory(chatCurrentSession, { role: type, content: content });
@@ -9205,9 +9162,14 @@
                 select.appendChild(opt);
             });
             
-            // Restore current if not in list
-            if (!sessions.find(s => s.id === currentValue)) {
-                chatCurrentSession = sessions.length > 0 ? sessions[0].id : 'main';
+            // Do NOT silently switch the active chat session here: it would make
+            // in-flight turns' SSE events look like they belong to another session.
+            if (!sessions.find(s => s.id === currentValue) && sessions.length > 0) {
+                const opt = document.createElement('option');
+                opt.value = currentValue;
+                opt.textContent = currentValue + ' (current)';
+                select.insertBefore(opt, select.firstChild);
+                opt.selected = true;
             }
         }
 
@@ -9402,7 +9364,7 @@
                 // Handle all event types
                 const eventTypes = [
                     'connected', 'turn.started', 'turn.thinking', 'turn.ended', 'turn.usage', 'turn.cancelled', 'turn.summary',
-                    'assistant.text', 'assistant.partial', 'assistant.tool_use', 'action.plan_preview', 'tool_result',
+                    'assistant.text', 'assistant.partial', 'assistant.tool_use', 'action.plan_preview', 'action.plan_confirm', 'action.denied', 'tool_result',
                     'session.created', 'session.ended', 'error', 'status', 'heartbeat',
                     'context.summarized', 'context.health', 'context.urgent_advice', 'session.quality', 'agent.self_evaluation', 'skill.recommended',
                     'agent.performance_insights', 'feedback.trend', 'skill.tracker', 'agent.alert',
@@ -9412,7 +9374,12 @@
                 eventTypes.forEach(type => {
                     eventSource.addEventListener(type, function(e) {
                         try {
-                            const data = JSON.parse(e.data);
+                            let data = JSON.parse(e.data);
+                            // Backend serializes events as {type, data:{...}} (serde tagged enum);
+                            // unwrap the inner payload so handlers can read session_id/plan_id/etc.
+                            if (data && typeof data === 'object' && !('session_id' in data) && data.data && typeof data.data === 'object') {
+                                data = data.data;
+                            }
                             addEvent({
                                 type: type,
                                 session_id: data.session_id || null,

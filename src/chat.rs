@@ -393,7 +393,7 @@ pub async fn run_chat(url: &str) -> Result<(), Box<dyn std::error::Error + Send 
                             }
                             crate::tui::TuiGatewayEvent::ToolResult { tool, output } => {
                                 print!("\r\033[K");
-                                let truncated = if output.len() > 200 { format!("{}...", &output[..200]) } else { output };
+                                let truncated = if output.len() > 200 { format!("{}...", output.chars().take(200).collect::<String>()) } else { output };
                                 println!("\n🔧 [{}] → {}", tool, truncated);
                                 print!("[{}] > ", client.session_id());
                                 let _ = std::io::Write::flush(&mut std::io::stdout());

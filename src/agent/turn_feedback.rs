@@ -91,7 +91,7 @@ impl TurnFeedback {
         let comment_text = comment.into();
         // Truncate to 500 chars if needed
         self.comment = if comment_text.len() > 500 {
-            Some(format!("{}...", &comment_text[..497]))
+            Some(format!("{}...", comment_text.chars().take(497).collect::<String>()))
         } else if comment_text.is_empty() {
             None
         } else {
