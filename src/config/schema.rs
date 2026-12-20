@@ -327,7 +327,7 @@ pub fn load_config(path: &std::path::Path) -> anyhow::Result<Config> {
     let content = std::fs::read_to_string(path)?;
 
     // Detect format by file extension
-    let config = match path.extension().and_then(|e| e.to_str()) {
+    let mut config: Config = match path.extension().and_then(|e| e.to_str()) {
         Some("yaml") | Some("yml") => {
             // YAML format
             serde_yaml::from_str(&content)
@@ -345,6 +345,18 @@ pub fn load_config(path: &std::path::Path) -> anyhow::Result<Config> {
             ));
         }
     };
+
+    // Repair a mis-pasted api_base (e.g. two URLs concatenated). Doing this at
+    // load time keeps every consumer — HTTP status, chat, model fetch — clean.
+    config.agent.api_base = crate::agent::provider::sanitize_base_url(&config.agent.api_base);
+    for m in config.models.iter_mut() {
+        if let Some(base) = m.base_url.clone() {
+            let cleaned = crate::agent::provider::sanitize_base_url(&base);
+            if !cleaned.is_empty() {
+                m.base_url = Some(cleaned);
+            }
+        }
+    }
 
     Ok(config)
 }

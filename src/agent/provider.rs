@@ -1209,22 +1209,31 @@ pub fn family_from_model(model: &str) -> &'static str {
 pub fn sanitize_base_url(raw: &str) -> String {
     let s = raw.trim();
     // A second scheme marker after the first one means two URLs were pasted
-    // together (e.g. "http://localhost:8000/v1http://10.0.0.5/v1"). Keep only
-    // the first.
+    // together (e.g. "http://localhost:8000/v1http://10.0.0.5/v1").
     let first_scheme = s.find("://").unwrap_or(s.len());
-    let mut cut = s.len();
+    let mut second: Option<usize> = None;
     for pattern in ["http://", "https://"] {
         let mut from = 0;
         while let Some(pos) = s[from..].find(pattern) {
             let abs = from + pos;
             if abs > first_scheme {
-                cut = cut.min(abs);
+                second = Some(second.map_or(abs, |b: usize| b.min(abs)));
                 break;
             }
             from = abs + pattern.len();
         }
     }
-    s[..cut].trim_end_matches('/').to_string()
+    let Some(cut) = second else {
+        return s.trim_end_matches('/').to_string();
+    };
+    let first = &s[..cut];
+    let rest = &s[cut..];
+    // The pasted-together case usually leaves a provider default (localhost)
+    // in front of the user's real endpoint. Keep the non-local one.
+    let first_is_local = first.contains("localhost") || first.contains("127.0.0.1");
+    let rest_is_local = rest.contains("localhost") || rest.contains("127.0.0.1");
+    let picked = if first_is_local && !rest_is_local { rest } else { first };
+    picked.trim_end_matches('/').to_string()
 }
 
 /// Build a provider from an explicit family, falling back to model-id guessing.
@@ -1283,10 +1292,16 @@ mod tests {
     }
 
     #[test]
+    fn sanitizes_user_reported_url() {
+        let raw = "http://localhost:8000/v1http://172.16.130.54:17863/v1";
+        assert_eq!(sanitize_base_url(raw), "http://172.16.130.54:17863/v1");
+    }
+
+    #[test]
     fn sanitizes_concatenated_base_url() {
         assert_eq!(
             sanitize_base_url("http://localhost:8000/v1http://172.16.0.5/v1"),
-            "http://localhost:8000/v1"
+            "http://172.16.0.5/v1"
         );
         assert_eq!(
             sanitize_base_url("https://api.deepseek.com/v1https://x.example/v1"),

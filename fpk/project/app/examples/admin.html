@@ -3563,8 +3563,15 @@
         function sanitizeBaseUrl(raw) {
             let s = (raw || '').trim();
             if (!s) return '';
-            const m = s.match(/^([a-z][a-z0-9+.-]*:\/\/[^]+?)(?=https?:\/\/|$)/i);
-            if (m) s = m[1];
+            // Detect two URLs pasted together, e.g. a provider default
+            // (localhost) in front of the user's real endpoint.
+            const m = s.match(/^(https?:\/\/[^]+?)(https?:\/\/.*)$/i);
+            if (m) {
+                const first = m[1], rest = m[2];
+                const firstLocal = /localhost|127\.0\.0\.1/.test(first);
+                const restLocal = /localhost|127\.0\.0\.1/.test(rest);
+                s = (firstLocal && !restLocal) ? rest : first;
+            }
             return s.replace(/\/+$/, '');
         }
         function onProvFamilyChange() {

@@ -423,6 +423,14 @@ async fn config_patch(
         if merged.agent.api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
             merged.agent.api_key = old.agent.api_key.clone();
         }
+        // Never persist a mis-pasted concatenated URL.
+        merged.agent.api_base = crate::agent::provider::sanitize_base_url(&merged.agent.api_base);
+        for m in merged.models.iter_mut() {
+            if let Some(base) = m.base_url.clone() {
+                let cleaned = crate::agent::provider::sanitize_base_url(&base);
+                if !cleaned.is_empty() { m.base_url = Some(cleaned); }
+            }
+        }
         for m in merged.models.iter_mut() {
             if m.api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
                 if let Some(old_m) = old.models.iter().find(|o| o.name == m.name) {
