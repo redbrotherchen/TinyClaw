@@ -8266,15 +8266,15 @@
             // The backend emits assistant.text both as a streaming-final event
             // and as the JSON-RPC turn result (twice per turn). Suppress an
             // identical consecutive assistant bubble so the chat shows one reply.
+            // Track RAW text/turnId at render time: rendered markdown text differs
+            // from raw content, so DOM text comparison is unreliable.
             if (type === 'assistant' && content) {
-                const last = container.lastElementChild;
-                if (last && last.classList && last.classList.contains('assistant')) {
-                    const lastText = last.querySelector('.msg-content')?.textContent || '';
-                    const lastTurn = last.dataset.turnId || '';
-                    if (lastText === String(content) && (!turnId || !lastTurn || lastTurn === turnId)) {
-                        return;
-                    }
+                if (lastAssistantRenderedText === String(content)
+                    && (!turnId || !lastAssistantRenderedTurn || lastAssistantRenderedTurn === turnId)) {
+                    return;
                 }
+                lastAssistantRenderedText = String(content);
+                lastAssistantRenderedTurn = turnId || null;
             }
             
             const msg = document.createElement('div');
@@ -9150,7 +9150,8 @@
             if (contentDiv) {
                 contentDiv.innerHTML = displayContent;
             }
-            
+            lastAssistantRenderedText = String(content);
+            lastAssistantRenderedTurn = turnId || null;
             
             // Add to history
             addChatMessageToHistory(chatCurrentSession, { role: type, content: content });
@@ -9193,6 +9194,8 @@
         const eventLog = [];
         // Track streaming message element for real-time partial text updates
         let streamingMsgElement = null;
+        let lastAssistantRenderedText = null;
+        let lastAssistantRenderedTurn = null;
         let streamingTextBuffer = '';
         
         // Token usage tracking

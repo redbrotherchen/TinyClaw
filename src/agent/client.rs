@@ -1020,7 +1020,9 @@ CONVERSATION TO SUMMARIZE:
             return self.send_ollama(&config, message).await;
         }
 
-        let max_turns = 10;
+        // Tool loops can legitimately need many steps (read several files,
+        // edit, verify). 10 was too low; align with the safety limit of 100.
+        let max_turns = 100;
         let tools = self.tool_executor.list_tools();
         let llm_ref: &dyn LlmProvider = llm.as_ref();
 
