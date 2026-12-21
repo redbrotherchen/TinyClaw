@@ -264,17 +264,6 @@ impl AgentRuntime {
                             },
                         });
 
-                        // Emit event
-                        if emit_events {
-                            if let Some(emitter) = &self.event_emitter {
-                                emitter.emit(Event::AssistantText {
-                                    session_id: session_id.clone(),
-                                    turn_id: turn_id.clone(),
-                                    text: text.clone(),
-                                });
-                            }
-                        }
-
                         // Emit turn log completed
                         if emit_events {
                             if let Some(emitter) = &self.event_emitter {

@@ -50,8 +50,8 @@ pub struct ExecutionSafetyConfig {
 impl Default for ExecutionSafetyConfig {
     fn default() -> Self {
         Self {
-            max_consecutive_turns: 20,
-            warning_threshold_pct: 75, // Warn at 75% (15 turns)
+            max_consecutive_turns: 100,
+            warning_threshold_pct: 75, // Warn at 75% (75 turns)
             safety_action: SafetyAction::Warn,
             enabled: true,
         }

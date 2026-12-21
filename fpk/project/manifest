@@ -1,11 +1,11 @@
 appname         = tinyclaw
-version         = 15.3.0-17
+version         = 15.3.0-25
 display_name    = TinyClaw
 platform        = arm
-maintainer      = TinyClaw
-maintainer_url  = https://github.com/redbrother
+maintainer      = CoFuture
+maintainer_url  = https://github.com/CoFuture/TinyClaw
 distributor     = redbrother
-distributor_url = https://gitee.com/redbrother
+distributor_url = https://github.com/redbrotherchen/TinyClaw
 desktop_uidir   = ui
 desktop_applaunchname = tinyclaw.Application
 service_port    = 18801

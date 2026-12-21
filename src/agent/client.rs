@@ -787,6 +787,78 @@ CONVERSATION TO SUMMARIZE:
     /// Check execution safety after a tool turn.
     /// Returns true if execution should continue, false if it should halt.
     /// Emits appropriate events for warnings and halts.
+    /// Read-only tools that never modify state and can be auto-approved.
+    fn is_read_only_tool(name: &str) -> bool {
+        matches!(
+            name,
+            "read_file" | "list_dir" | "glob" | "grep" | "stat_file" | "find" | "tail"
+                | "cat" | "tree" | "which" | "env" | "diff" | "hash" | "wc"
+        )
+    }
+
+    /// Returns true when a mutating tool targets a path inside the configured
+    /// workspace. Such writes can be auto-approved. Anything outside the
+    /// workspace still requires an approval card.
+    fn write_targets_inside_workspace(&self, name: &str, input: &serde_json::Value) -> bool {
+        let ws = match self.config.read().workspace.clone() {
+            Some(ws) if !ws.trim().is_empty() => std::path::PathBuf::from(ws),
+            _ => return false,
+        };
+        let ws_canon = match std::fs::canonicalize(&ws) {
+            Ok(p) => p,
+            Err(_) => return false,
+        };
+        // Extract path-like fields from the tool input.
+        let keys: &[&str] = match name {
+            "write_file" | "read_file" | "mkdir" | "stat_file" | "chmod" | "hash" | "wc"
+            | "tail" | "cat" | "tree" => &["path"],
+            "cp" | "mv" => &["source", "dest", "path1", "path2"],
+            "rm" => &["path"],
+            "sed_file" => &["path"],
+            "diff" => &["path1", "path2"],
+            "find" | "list_dir" | "glob" | "grep" => &["path"],
+            _ => &[],
+        };
+        let mut candidates: Vec<String> = Vec::new();
+        for k in keys {
+            if let Some(v) = input.get(*k).and_then(|x| x.as_str()) {
+                candidates.push(v.to_string());
+            }
+        }
+        if candidates.is_empty() { return false; }
+        for raw in candidates {
+            let p = std::path::PathBuf::from(&raw);
+            let p = if p.is_absolute() { p } else { ws_canon.join(p) };
+            let canon = match std::fs::canonicalize(&p) {
+                Ok(c) => c,
+                Err(_) => {
+                    // For new files/dirs, canonicalize the nearest existing parent.
+                    let mut parent = p.as_path();
+                    while !parent.exists() {
+                        match parent.parent() { Some(x) => parent = x, None => return false }
+                    }
+                    match std::fs::canonicalize(parent) {
+                        Ok(c) => c,
+                        Err(_) => return false,
+                    }
+                }
+            };
+            if !canon.starts_with(&ws_canon) { return false; }
+        }
+        true
+    }
+
+    /// Tools that can be auto-approved without showing the approval card.
+    fn is_auto_approved_tool(&self, name: &str, input: &serde_json::Value) -> bool {
+        if Self::is_read_only_tool(name) {
+            return true;
+        }
+        let workspace_writes = matches!(name,
+            "write_file" | "mkdir" | "cp" | "mv" | "rm" | "chmod" | "sed_file"
+        );
+        workspace_writes && self.write_targets_inside_workspace(name, input)
+    }
+
     fn check_execution_safety(&self, session_id: &str) -> bool {
         let safety_manager = self.safety_manager.read();
         if let Some(ref manager) = *safety_manager {
@@ -991,16 +1063,20 @@ CONVERSATION TO SUMMARIZE:
             }
 
             // Emit action plan preview, then wait for confirmation.
-            let preview_tools: Vec<_> = reply
-                .tool_calls
-                .iter()
-                .map(|tc| crate::gateway::events::ToolCallPreview {
-                    id: tc.id.clone(),
-                    name: tc.name.clone(),
-                    input: tc.input.clone(),
-                })
-                .collect();
-            let confirmed = if !preview_tools.is_empty() {
+            // Split tool calls: read-only tools and in-workspace writes are
+            // auto-approved; everything else (exec, out-of-workspace writes,
+            // HTTP requests, unknown tools) still requires user approval.
+            let needs_approval: Vec<_> = reply.tool_calls.iter().filter(|tc| {
+                !self.is_auto_approved_tool(&tc.name, &tc.input)
+            }).collect();
+            let confirmed = if !needs_approval.is_empty() {
+                let preview_tools: Vec<_> = needs_approval.iter().map(|tc| {
+                    crate::gateway::events::ToolCallPreview {
+                        id: tc.id.clone(),
+                        name: tc.name.clone(),
+                        input: tc.input.clone(),
+                    }
+                }).collect();
                 let plan_id = Uuid::new_v4().to_string();
                 let confirm_rx =
                     self.set_pending_action_plan(plan_id.clone(), preview_tools.clone());
