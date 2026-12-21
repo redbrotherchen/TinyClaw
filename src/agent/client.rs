@@ -237,11 +237,12 @@ impl HistoryMessage {
 
 impl Agent {
     pub fn new(config: Arc<RwLock<AgentConfig>>) -> Self {
+        let workspace = config.read().workspace.clone();
         Self {
             config,
             retry_config: RetrySettings::default(),
             http_client: reqwest::Client::new(),
-            tool_executor: Arc::new(ToolExecutor::new()),
+            tool_executor: Arc::new(ToolExecutor::new_with_workspace(workspace)),
             turn_cancellations: RwLock::new(HashMap::new()),
             circuit_breaker: Arc::new(CircuitBreaker::new()),
             event_emitter: None,

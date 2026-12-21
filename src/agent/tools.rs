@@ -33,10 +33,16 @@ pub struct ToolResult {
 #[derive(Default)]
 pub struct ToolExecutor {
     tools: HashMap<String, Tool>,
+    /// Working directory for shell/file tools (agent.workspace).
+    workspace: Option<String>,
 }
 
 impl ToolExecutor {
     pub fn new() -> Self {
+        Self::new_with_workspace(None)
+    }
+
+    pub fn new_with_workspace(workspace: Option<String>) -> Self {
         let mut tools = HashMap::new();
 
         // Register exec tool
@@ -625,7 +631,7 @@ impl ToolExecutor {
             },
         );
 
-        Self { tools }
+        Self { tools, workspace }
     }
 
     /// List all available tools
@@ -942,12 +948,16 @@ impl ToolExecutor {
         info!(command = %command, timeout_ms = %timeout_ms, "Executing command");
 
         let command = command.to_string();
+        let workspace = self.workspace.clone();
         let future = async {
-            tokio::process::Command::new("sh")
-                .arg("-c")
-                .arg(command)
-                .output()
-                .await
+            let mut cmd = tokio::process::Command::new("sh");
+            cmd.arg("-c").arg(command);
+            if let Some(ws) = workspace.as_deref() {
+                if !ws.is_empty() {
+                    cmd.current_dir(ws);
+                }
+            }
+            cmd.output().await
         };
 
         let output = timeout(Duration::from_millis(timeout_ms), future).await;
