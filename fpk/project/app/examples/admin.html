@@ -8262,6 +8262,20 @@
         function addChatMessage(content, type, turnId = null) {
             const container = document.getElementById('chatMessages');
             if (!container) return;
+
+            // The backend emits assistant.text both as a streaming-final event
+            // and as the JSON-RPC turn result (twice per turn). Suppress an
+            // identical consecutive assistant bubble so the chat shows one reply.
+            if (type === 'assistant' && content) {
+                const last = container.lastElementChild;
+                if (last && last.classList && last.classList.contains('assistant')) {
+                    const lastText = last.querySelector('.msg-content')?.textContent || '';
+                    const lastTurn = last.dataset.turnId || '';
+                    if (lastText === String(content) && (!turnId || !lastTurn || lastTurn === turnId)) {
+                        return;
+                    }
+                }
+            }
             
             const msg = document.createElement('div');
             msg.className = 'message ' + type;

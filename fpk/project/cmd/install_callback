@@ -9,12 +9,7 @@ if [ ! -f "${SERVER_DIR}/tiny_claw" ]; then
     exit 1
 fi
 
-# Seed the bundled config into the XDG_CONFIG_HOME location (first install only).
-# HOME/XDG are exported in common and point at the resource dir.
-MKDIR "${APP_HOME}/.config/tiny_claw" 2>/dev/null || true
-if [ ! -f "${CONFIG_FILE}" ] && [ -f "${TRIM_APPDEST}/config.json" ]; then
-    CP "${TRIM_APPDEST}/config.json" "${CONFIG_FILE}" 2>/dev/null || true
-fi
+ensure_runtime_config
 
 echo "TinyClaw 安装完成" >> "${TRIM_TEMP_LOGFILE}"
 exit 0

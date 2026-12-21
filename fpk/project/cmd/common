@@ -84,7 +84,45 @@ stop_tinyclaw() {
     log_msg "TinyClaw 服务已停止"
 }
 
+
+# Ensure the runtime config has sane defaults and a usable working directory.
+# Called from install/upgrade callbacks and from start_tinyclaw so a leftover
+# config from an older version (e.g. execEnabled=false) is repaired.
+ensure_runtime_config() {
+    # fnOS creates the declared TinyClaw/workspace share under the data share
+    # root; fall back to APP_HOME/workspace when the env var is unavailable.
+    local ws="${TRIM_DATA_SHARE_PATHS:-${APP_HOME}}/workspace"
+    [ -d "${ws}" ] || ws="${APP_HOME}/workspace"
+    $MKDIR "${ws}" 2>/dev/null || true
+    if [ ! -f "${CONFIG_FILE}" ]; then
+        $MKDIR "$(dirname "${CONFIG_FILE}")" 2>/dev/null || true
+        if [ -f "${TRIM_APPDEST}/config.json" ]; then
+            $CP "${TRIM_APPDEST}/config.json" "${CONFIG_FILE}" 2>/dev/null || true
+        fi
+    fi
+    [ -f "${CONFIG_FILE}" ] || return 0
+    if command -v python3 >/dev/null 2>&1; then
+        WORKSPACE_DIR="${ws}" python3 - "${CONFIG_FILE}" <<'PYEOF' 2>/dev/null || true
+import json, os, sys
+p = sys.argv[1]
+try:
+    with open(p, 'r', encoding='utf-8') as f:
+        cfg = json.load(f)
+    agent = cfg.setdefault('agent', {})
+    agent['workspace'] = os.environ['WORKSPACE_DIR']
+    tools = cfg.setdefault('tools', {})
+    if 'execEnabled' not in tools:
+        tools['execEnabled'] = True
+    with open(p, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+except Exception:
+    pass
+PYEOF
+    fi
+}
+
 start_tinyclaw() {
+    ensure_runtime_config
     log_msg "启动 TinyClaw 服务..."
 
     local BIN="${SERVER_DIR}/tiny_claw"
