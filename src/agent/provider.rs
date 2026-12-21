@@ -1293,8 +1293,8 @@ mod tests {
 
     #[test]
     fn sanitizes_user_reported_url() {
-        let raw = "http://localhost:8000/v1http://172.16.130.54:17863/v1";
-        assert_eq!(sanitize_base_url(raw), "http://172.16.130.54:17863/v1");
+        let raw = "http://localhost:8000/v1https://api.example.com/v1";
+        assert_eq!(sanitize_base_url(raw), "https://api.example.com/v1");
     }
 
     #[test]
@@ -1376,13 +1376,13 @@ mod tests {
         // A configured base already ending in /v1 must not get another /v1.
         let p = CompatProvider::new(
             *resolve_spec("openai").unwrap(),
-            "http://172.16.130.54:17863/v1".into(),
+            "https://api.example.com/v1".into(),
             None,
             "cn:hy4flash".into(),
         );
         assert_eq!(
             p.chat_url(),
-            "http://172.16.130.54:17863/v1/chat/completions"
+            "https://api.example.com/v1/chat/completions"
         );
         // A bare host still gets the legacy /v1 segment.
         let p2 = CompatProvider::new(
@@ -1401,7 +1401,7 @@ mod tests {
         // get concatenated into `https://api.openai.com/v1http://...`.
         let p = CompatProvider::new(
             *resolve_spec("openai").unwrap(),
-            "http://172.16.130.54:17863/v1".into(),
+            "https://api.example.com/v1".into(),
             None,
             "cn:hy4flash".into(),
         );
@@ -1425,13 +1425,13 @@ mod tests {
             None,
             "cn:hy4flash",
             None,
-            Some("http://172.16.130.54:17863/v1"),
+            Some("https://api.example.com/v1"),
         );
         let dynp: &dyn LlmProvider = p.as_ref();
         let url = dynp.endpoints().first().cloned().unwrap_or_default();
-        assert_eq!(url, "http://172.16.130.54:17863/v1");
+        assert_eq!(url, "https://api.example.com/v1");
         assert!(!url.contains("api.openai.com"));
         let chat = format!("{}/chat/completions", url.trim_end_matches('/'));
-        assert_eq!(chat, "http://172.16.130.54:17863/v1/chat/completions");
+        assert_eq!(chat, "https://api.example.com/v1/chat/completions");
     }
 }
