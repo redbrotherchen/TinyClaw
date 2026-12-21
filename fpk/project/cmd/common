@@ -19,10 +19,21 @@ SERVER_DIR="${TRIM_APPDEST}/server"
 # anchored under the fnOS app data share via HOME + XDG variables — they act
 # like $HOME. The share directory is exactly $TRIM_DATA_SHARE_PATHS/TinyClaw,
 # which fnOS creates and grants rw to the tinyclaw user (config/resource).
-SHARE="${TRIM_DATA_SHARE_PATHS}/TinyClaw"
-if [ -z "${TRIM_DATA_SHARE_PATHS}" ]; then
-    SHARE="/var/apps/${TRIM_APPNAME:-tinyclaw}/shares/TinyClaw"
+# TRIM_DATA_SHARE_PATHS is a colon-separated list of created shares, e.g.
+# "/vol3/@appshare/TinyClaw:/vol3/@appshare/TinyClaw/workspace/TinyClaw".
+# Pick the exact TinyClaw share as APP_HOME; never concatenate the whole list.
+SHARE=""
+if [ -n "${TRIM_DATA_SHARE_PATHS}" ]; then
+    _sp=""
+    IFS=: read -ra _share_list <<< "${TRIM_DATA_SHARE_PATHS}"
+    for _sp in "${_share_list[@]}"; do
+        case "${_sp}" in
+            */TinyClaw) SHARE="${_sp}"; break ;;
+        esac
+    done
+    [ -n "${SHARE}" ] || SHARE="${_share_list[0]}"
 fi
+[ -n "${SHARE}" ] || SHARE="/var/apps/${TRIM_APPNAME:-tinyclaw}/shares/TinyClaw"
 APP_HOME="${SHARE}"
 CONFIG_FILE="${APP_HOME}/.config/tiny_claw/config.json"
 LOG_FILE="${TRIM_PKGVAR}/tinyclaw.log"
@@ -89,10 +100,19 @@ stop_tinyclaw() {
 # Called from install/upgrade callbacks and from start_tinyclaw so a leftover
 # config from an older version (e.g. execEnabled=false) is repaired.
 ensure_runtime_config() {
-    # fnOS creates the declared TinyClaw/workspace share under the data share
-    # root; fall back to APP_HOME/workspace when the env var is unavailable.
-    local ws="${TRIM_DATA_SHARE_PATHS:-${APP_HOME}}/workspace"
-    [ -d "${ws}" ] || ws="${APP_HOME}/workspace"
+    # Find the declared workspace share from the colon-separated list; fall
+    # back to APP_HOME/workspace. Never build a path by appending to the whole
+    # colon-separated TRIM_DATA_SHARE_PATHS string.
+    local ws="${APP_HOME}/workspace"
+    if [ -n "${TRIM_DATA_SHARE_PATHS}" ]; then
+        local _sp
+        IFS=: read -ra _share_list <<< "${TRIM_DATA_SHARE_PATHS}"
+        for _sp in "${_share_list[@]}"; do
+            case "${_sp}" in
+                */TinyClaw/workspace|*/TinyClaw/workspace/TinyClaw) ws="${_sp}"; break ;;
+            esac
+        done
+    fi
     $MKDIR "${ws}" 2>/dev/null || true
     if [ ! -f "${CONFIG_FILE}" ]; then
         $MKDIR "$(dirname "${CONFIG_FILE}")" 2>/dev/null || true
