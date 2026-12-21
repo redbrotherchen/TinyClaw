@@ -1,0 +1,2595 @@
+From ba55402e0b0c21ad4645d58990e73977ddf5dcfa Mon Sep 17 00:00:00 2001
+From: chenhongyuan <728083668@qq.com>
+Date: Mon, 21 Dec 2026 00:41:16 +0800
+Subject: [PATCH 16/31] =?UTF-8?q?fix:=20WebUI=20=E9=80=82=E9=85=8D?=
+ =?UTF-8?q?=E3=80=81=E5=AE=A1=E6=89=B9=E5=8D=A1=E3=80=81WS=20=E5=B9=B6?=
+ =?UTF-8?q?=E5=8F=91=E4=B8=8E=20TLS=20=E6=94=AF=E6=8C=81=EF=BC=8CPATCH?=
+ =?UTF-8?q?=E2=86=92PUT=20=E5=85=BC=E5=AE=B9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .gitignore                          |   5 +
+ Cargo.lock                          |  29 +-
+ Cargo.toml                          |   2 +-
+ PROJECT_MEMORY.md                   | 180 +++------
+ docker-musl-build.sh                |  92 +++++
+ examples/admin.html                 | 583 +++++++++++++---------------
+ fpk/project/app/examples/admin.html | 583 +++++++++++++---------------
+ src/agent/client.rs                 |   5 +-
+ src/agent/runtime.rs                |   4 +-
+ src/agent/turn_feedback.rs          |   2 +-
+ src/agent/turn_history.rs           |  25 +-
+ src/agent/turn_log.rs               |   6 +-
+ src/agent/turn_summary.rs           |   2 +-
+ src/chat.rs                         |   2 +-
+ src/http/routes.rs                  | 106 +++--
+ 15 files changed, 822 insertions(+), 804 deletions(-)
+ create mode 100755 docker-musl-build.sh
+
+diff --git a/.gitignore b/.gitignore
+index a6358bc..03f590b 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -21,3 +21,8 @@ fpk/project/tinyclaw.fpk
+ tarpaulin-report.json
+ .idea/
+ .cleanup-trash-*/
++
++# local build/test environment
++.build/
++.docker/
++build-binaries/
+diff --git a/Cargo.lock b/Cargo.lock
+index 275980d..b07cae7 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -497,7 +497,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -800,7 +800,7 @@ dependencies = [
+  "tokio",
+  "tokio-rustls",
+  "tower-service",
+- "webpki-roots",
++ "webpki-roots 1.0.12",
+ ]
+ 
+ [[package]]
+@@ -1418,7 +1418,7 @@ dependencies = [
+  "once_cell",
+  "socket2",
+  "tracing",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -1636,7 +1636,7 @@ dependencies = [
+  "wasm-bindgen-futures",
+  "wasm-streams",
+  "web-sys",
+- "webpki-roots",
++ "webpki-roots 1.0.12",
+ ]
+ 
+ [[package]]
+@@ -1696,7 +1696,7 @@ dependencies = [
+  "errno",
+  "libc",
+  "linux-raw-sys 0.12.1",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -2023,7 +2023,7 @@ dependencies = [
+  "getrandom 0.4.2",
+  "once_cell",
+  "rustix 1.1.4",
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+@@ -2209,8 +2209,12 @@ checksum = "7a9daff607c6d2bf6c16fd681ccb7eecc83e4e2cdc1ca067ffaadfca5de7f084"
+ dependencies = [
+  "futures-util",
+  "log",
++ "rustls",
++ "rustls-pki-types",
+  "tokio",
++ "tokio-rustls",
+  "tungstenite 0.26.2",
++ "webpki-roots 0.26.11",
+ ]
+ 
+ [[package]]
+@@ -2386,6 +2390,8 @@ dependencies = [
+  "httparse",
+  "log",
+  "rand 0.9.2",
++ "rustls",
++ "rustls-pki-types",
+  "sha1",
+  "thiserror",
+  "utf-8",
+@@ -2695,6 +2701,15 @@ dependencies = [
+  "wasm-bindgen",
+ ]
+ 
++[[package]]
++name = "webpki-roots"
++version = "0.26.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9"
++dependencies = [
++ "webpki-roots 1.0.12",
++]
++
+ [[package]]
+ name = "webpki-roots"
+ version = "1.0.12"
+@@ -2726,7 +2741,7 @@ version = "0.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.52.0",
+ ]
+ 
+ [[package]]
+diff --git a/Cargo.toml b/Cargo.toml
+index e910a7a..fd04f3a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -15,7 +15,7 @@ tempfile = "3"
+ 
+ [dependencies]
+ tokio = { version = "1", features = ["full"] }
+-tokio-tungstenite = "0.26"
++tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+ futures-util = "0.3"
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+diff --git a/PROJECT_MEMORY.md b/PROJECT_MEMORY.md
+index ac87299..0a3f28a 100644
+--- a/PROJECT_MEMORY.md
++++ b/PROJECT_MEMORY.md
+@@ -1,125 +1,55 @@
+-# TinyClaw 项目记忆
+-
+-> TinyClaw（飞牛 NAS 上的 AI 助手 / 精简版 ZeroClaw 移植）关键改动与复查要点。
+-> 仓库地址：https://github.com/redbrotherchen/TinyClaw
+-> 本文最后更新：2026-12-20 16:03
+-
+----
+-
+-## 1. 仓库定位
+-
+-- TinyClaw 是一个**独立的小项目**（不要和 `workspace/zeroclaw` 官方 fork、`workspace/zeroclaw-fnos` 打包壳混为一谈）。
+-- 代码在 `src/`，前端 WebUI 在 `examples/admin.html`（同时复制进 `fpk/project/app/examples/admin.html`），打包配置在 `fpk/`。
+-- 版本线：`15.3.0-N`（基础版 15.3.0，归入 `0a142e5`），当前 **15.3.0-17**。
+-- 打包产物：`fpk/dist/tinyclaw_15.3.0-N_{x86,arm}.fpk`（x86/arm 双架构，musl 静态）。
+-- 运行三件套：HTTP 管理口 `18801`（WebUI）、gateway WS `18790`（对话走这里）、可选 IM channel。
+-
+----
+-
+-## 2. provider 模块（v15.3.0-12 引入，核心改动）
+-
+-### 2.1 背景
+-`0a142e5 feat(v15.3.0-12): provider trait (66 families), 5 IM channels, config persistence & WebUI panels` 一次性引入：provider trait、5 个 IM channel、配置持久化、WebUI 面板。其中 **provider 模块是核心**，从 ZeroClaw 的 provider 层精简移植而来，落在 `src/agent/provider.rs`（初始提交约 1318 行）。
+-
+-### 2.2 设计原则（文件头注释原意）
+-只保留和 LLM API 对话真正相关的四件事：
+-- **url** — family → 默认 base URL 表（`api_base` 可覆盖）
+-- **key** — 一个认证方式开关（Bearer / x-api-key / none）
+-- **modellist** — 配了 key 后动态 `GET {url}/models`
+-- **modelID** — 配置的 model id，原样发给 API
+-
+-外加一个 **failback**：配置的 URL 失败时重试 family 默认 endpoint。
+-**明确不移植**：routing、max_tokens 调优、context-window 探测/定价/catalog（这些属于 runtime）。
+-
+-### 2.3 关键类型与函数
+-| 项 | 作用 |
+-|---|---|
+-| `AuthStyle` | `Bearer` / `XApiKey` / `None`，`default_headers()` 生成认证头 |
+-| `ProviderSpec` | 一个 family 的静态描述：family / display / default_url / auth |
+-| `LlmProvider` trait | provider 契约；transport（认证头、URL failback、JSON POST、model 列表）有默认实现，wire-format 细节交给各 family |
+-| `ToolCallSpec` / `ChatReply` | 跨 wire format 归一化的工具调用 / 聊天回复 |
+-| `CompatProvider` | OpenAI-compatible 家族（占绝大多数），`legacy_versioned_path` 仅 openai family 用 |
+-| `AnthropicProvider` / `OllamaProvider` | 各自独立实现 |
+-| `COMPAT_FAMILIES` | family → default_url 表（`src/agent/provider.rs` 约 742–1124 行，71 条 `ProviderSpec::new`，提交说明称 66 families） |
+-| `resolve_spec(family)` | 别名归一化（kimi→moonshot、zhipu/glm-cn→glm、dashscope→qwen、volcengine→doubao 等）；Anthropic/Ollama 特殊处理 |
+-| `family_from_model(model_id)` | 无显式 family 时按 model id 前缀猜（claude→anthropic、gpt/o1/o3→openai、deepseek、glm、qwen、kimi、grok、gemini、llama/qwen2.5/phi→ollama，兜底 openai） |
+-| `build_provider(family, model_id, api_key, api_base)` | 组装 provider：显式 family 优先，否则猜；`api_base` 覆盖默认 URL |
+-| `sanitize_base_url(raw)` | 清理误粘贴的粘连 api_base（两段 http(s) URL 拼一起），见 §3 |
+-| `join_url(base, path)` | base + path 拼接（去掉重复斜杠） |
+-
+-### 2.4 配置形态（config.json / WebUI）
+-```json
+-{ "agent": { "apiBase": "http://172.16.130.54:17863/v1", "model": "cn:hy4flash", "provider": null } }
+-```
+-- `provider` 为 null 时走 `family_from_model` 猜测。
+-- 实测用户环境：`apiBase` 干净、`provider=null`、`model=cn:hy4flash`（猜成 openai/compat family），后端 vLLM 在 `172.16.130.54:17863/v1`，`/v1/chat/completions` 与 `/v1/models` 均 HTTP 200。
+-
+----
+-
+-## 3. provider 相关 bug 修复线（15 → 16 → 17）
+-
+-> 教训：前两次（15/16）猜"配置粘连"修 `sanitize_base_url` 方向**全修错了地方**；真正根因在 17 才定位到。遇到"URL 粘连/拼错"要在**发送层实测抓真实 URL**，别只看配置猜。
+-
+-| 版本 | 提交 | 内容 |
+-|---|---|---|
+-| 15.3.0-15 | `66977cd` | chat WS 直连 gateway `:18790`（原来连错）；sanitize 粘连 apiBase |
+-| 15.3.0-16 | `6fc5aab` | 加载/保存时修复粘连 apiBase，保留真实 endpoint |
+-| 15.3.0-17 | `cc84346` | **真正根因**：`chat_path()` 契约修复（见下） |
+-
+-### 3.1 真正根因（cc84346，v15.3.0-17）
+-- 报错：`error sending request for url (https://api.openai.com/v1http://172.16.130.54:17863/v1/chat/completions)`，配置却是干净的。
+-- 根因：`CompatProvider::chat_path()` 返回 `self.chat_url()`（**完整 URL**），但 `post_json()`（provider.rs ~158 行）内部 `join_url(endpoint_base, path)` 又把 chat_path 拼到 endpoint base 上 → `https://api.openai.com/v1`（fallback base）+ `http://172.16.../v1/chat/completions`（完整 URL）粘连。聊天实际走 `chat_with_tools`（~620 行）`post_json(&self.chat_path(), ...)`；`simple_chat`（~434 行）也曾传 `chat_url()`。
+-- 修复：`chat_path()` 改为返回**相对路径**（base 末尾已是 v1/v4 → `/chat/completions`；裸 host → `/v1/chat/completions`）；`chat_url()` 改为 `{base}{chat_path()}` 派生，两处不再漂移；`simple_chat` 统一用 `chat_path()`。
+-- 回归测试：新增 `chat_path_is_relative_never_full_url` / `chat_url_no_double_v1_for_openai` / `build_provider_uses_configured_base_for_guessed_family`，provider 单测 **11/11 通过**。
+-
+-### 3.2 端到端验证方法（重要，以后照做）
+-- 本地 CDP = `127.0.0.1:16002`（Chrome 157），WebUI = `http://127.0.0.1:18801/admin/admin.html`（curl `/api/config` 更直接）。
+-- 运行实例属 `tinyclaw` 用户（`./tiny_claw`），zeroclaw 用户无 sudo，**无法替换**。
+-- 验证法：用新编译二进制在临时 HOME 起实例——`TINYCLAW_HTTP_PORT=18899` + config `gateway.bind=0.0.0.0:18791`（避开 18790 占用）；写纯标准库 WS 客户端连 `ws://127.0.0.1:18791` 发 JSON-RPC `{"id":"1","method":"agent.turn","params":{"message":"你好","sessionKey":"..."}}`。
+-- 修复前 → `NETWORK_ERROR` + 粘连 URL；修复后 → 正常 reply「你好！我是 TinyClaw…测试成功」。**铁证**。
+-- 注意：admin.html 前端 WS 硬编码 `:18790`；CDP 技能脚本 `cdp_client.py` 旧版不支持 CDP_HOST，本地 16002 直接用 `CDP_PORT=16002`。
+-
+----
+-
+-## 4. 打包流程
+-
+-```bash
+-# 交叉编译（x86 / arm，musl 静态）
+-W=/vol1/@appshare/ZeroClaw/.zeroclaw/agents/zeroclaw/workspace/TinyClaw
+-cd "$W"
+-CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=x86_64-linux-musl-gcc \
+-RUSTFLAGS='-C target-feature=+crt-static' \
+-cargo build --release --target x86_64-unknown-linux-musl
+-# arm 同理，换 aarch64-linux-musl-gcc / aarch64-unknown-linux-musl
+-
+-# 打 fpk（本地二进制放 build-binaries/，验包用 .fnpack-home 签名）
+-cp target/x86_64-unknown-linux-musl/release/tiny_claw \
+-   ../build-binaries/tiny_claw_x86_64_musl
+-cd fpk && FNPACK=$(command -v fnpack) FNPACK_HOME=../.fnpack-home \
+-  ./build.sh x86 15.3.0-N
+-```
+-- 验包：`tar -xzf dist/tinyclaw_15.3.0-N_x86.fpk` 查 `manifest`（version / `service_port=18801,18790`）+ `META-INF/`（checksums.json / developer.crt / signature.json）。
+-- **必须签名**（未签名 CLI 安装会失败）；证书在 `workspace/.fnpack-home`。
+-
+----
+-
+-## 5. 操作备忘（踩坑）
+-
+-- **推送 GitHub 偶发超时**：`git -c http.version=HTTP/1.1 push origin master`，第一次常空输出超时，重试即可（15/16/17 三次都是第 2 次成功）。
+-- **仓库已清理**（2026-12-20，commit `4ae83c2`）：移出 `.idea/` 和 `tarpaulin-report.json`（他人机器生成的覆盖率报告，含绝对路径+源码快照），加入 `.gitignore`；磁盘文件移到 `.cleanup-trash-20261220/`（可恢复）。
+-- **本地垃圾**（被 gitignore，不进版本库）：`target/` 9.3G（编译缓存，别删）、`fpk/dist/`、`Cargo.lock.bak`、`admin_*.jpg`、`build.log`、`runtime.log/pid`。
+-- **commit 线**：`0a142e5`(provider+channels 初始) → `66977cd`(15) → `6fc5aab`(16) → `cc84346`(17 根因) → `fcd57fb`(manifest 17) → `4ae83c2`(清理)。
+-
+----
+-
+-## 6. 复查命令速查
+-
+-```bash
+-W=/vol1/@appshare/ZeroClaw/.zeroclaw/agents/zeroclaw/workspace/TinyClaw
+-git -C "$W" log --oneline -8                     # 最近提交
+-git -C "$W" status -sb                           # 同步状态
+-grep -n 'fn chat_path\|fn chat_url' "$W/src/agent/provider.rs"   # provider 关键函数
+-cd "$W" && cargo test agent::provider::tests --lib              # provider 单测（11 项）
+-curl -s --noproxy '*' http://127.0.0.1:18801/api/config         # 运行实例配置
+-curl -s --noproxy '*' http://127.0.0.1:18801/api/status         # 运行实例状态
+-```
++# 项目持久记忆 Project Memory
++
++> 本文件由 dsh-memoir 插件维护：记录本项目历次会话的工作归纳、经验教训与行动指南，
++> 作为未来 AGENTS 接手本项目时的行动指南；它是人类可读的投影，不是 system prompt 的完整注入内容。
++> 新会话只注入有界的 Hot Memory，完整历史通过 memoir_read 按需检索。
++
++## 工作记录 Work Log
++
++- [2026-12-20 16:28] [工作记录] TinyClaw Docker musl 编译、arm64 静态二进制与 Web 对话验证 — 已完成 Docker musl 编译交付：TinyClaw 根目录新增 `docker-musl-build.sh`（默认 `rust:1.90-alpine`，本机 arm64 原生编译，本地镜像优先，rsproxy 稀疏索引 + 阿里云 apk 源，RUSTFLAGS='-C target-feature=+crt-static'）。端到端验证通过：产物 `build-binaries/tiny_claw_aarch64_musl`，21MB，`file` 显示 ARM aarch64 + statically linked，本地实跑打印 TinyClaw v15.3.0 并初始化完成；脚本最终运行退出 0。缓存/日志在 `.build/`，重编译命中缓存约 0.3 秒；首次完整编译 11m33s。本轮只做二进制与本地测试，未打包 fpk（用户明确暂不需要）。后续已做 Web 对话实测：用隔离 HOME `.build/testhome` 写 `~/.config/tiny_claw/config.json`，agent.model=`hy4flash`、providerFamily=`openai`、apiBase 指向内部 `/v1` 兼容端点（密钥不写入记忆），启动二进制 `TINYCLAW_HTTP_PORT=18899`，HTTP/WS 均监听成功；`/api/status` 显示模型正确，`/api/config` 不泄露 apiKey；纯 Python stdlib WS 客户端连同源 `/api/ws` 发 JSON-RPC `agent.turn`，收到模型中文回复且 `/api/sessions/web-test-1/messages` 有 user+assistant 两条历史，Web 对话能力验证通过。编译容器用 `docker run --rm`，编译结束已自动删除，无需手动停止；测试实例当时仍在 18899 运行。
++- [2026-12-20 17:57] [工作记录] 修复 TinyClaw Web 远程访问 WS 连不上 gateway（同源 /api/ws） — 修复 TinyClaw 局域网/云端访问 Web 时 WS 连不上后端 gateway 的问题。根因：admin.html 硬编码 `window.location.hostname + ':18790'`，远程浏览器去连独立 gateway 端口而配置绑定 127.0.0.1，外部不可达。方案：服务端已有同源 `/api/ws`（与 Web 同 HTTP 端口、分发相同 JSON-RPC），把 `examples/admin.html` 与 `fpk/project/app/examples/admin.html` 两处 WS URL 改为 `protocol + '//' + window.location.host + '/api/ws'`，支持 LAN、反代、HTTPS(wss)，只需开放 Web 单一端口，gateway bind 可保持 127.0.0.1。已验证：运行实例 18899 提供 patched 页面，curl `/admin.html`→`/admin/admin.html` 返回新代码，经 `/api/ws` 发 `agent.turn` 得到正常中文模型回复。后续：重启进程使运行时 examples/ 页面生效；fpk 需下次打包带上新页面。PROJECT_MEMORY.md 的改动来自 memoir 插件自动投影，非手工修改。
++- [2026-12-20 18:14] [工作记录] TinyClaw WebUI 适配修复：顶部缩小、状态误报、对话排布 — 后续又做了两处调整并验证：(1) 顶部 header 再缩小——padding 5px 12px、margin-bottom 10px、圆角 8px、h1 16px、version 11px、按钮 padding 4px 9px/font-size 11px；浏览器实测 header 高 48px（此前 70px）、按钮高 24px。(2) 隔离 HOME 的测试配置 `.build/testhome/.config/tiny_claw/config.json` 把 `tools.execEnabled` 改为 true；重启二进制后 `/api/status` 与 `/api/config` 均确认 `exec_enabled:true`。二进制已重启：旧 PID 1455 停止，新 PID 1599 运行，监听 0.0.0.0:18899（Web）与 127.0.0.1:18791（gateway），经 /api/ws 发 agent.turn 实测得到正常中文回复。注意：若下次再改配置或前端，需重启二进制才能让运行时读取新 config/页面（examples/ 是运行时读取，不需要重新编译，但要重启进程）。
++- [2026-12-20 19:50] [工作记录] TinyClaw 审批卡/工作路径需求：已定位连接错误根因，待用户确认方案 — 用户反馈：问 Agent「有哪些技能？当前工作路径是什么？」时出现“连接错误/后端断连”现象。排查确认二进制（PID 1599，HTTP 18899 / gateway 18791）仍在运行；日志显示这类问题触发工具调用，`action.plan_confirm` 等待审批，未确认（或超时）后返回 `USER_DENIED_ERROR: Action was denied by user`，前端表现为连接错误，并非网络断连。用不带审批逻辑的测试 WS 客户端复现同样结果。现有 WebUI 有全屏模态审批框（`action.plan_confirm` → ✅允许/🚫拒绝 → `session.confirm_action`），另有一套内联反馈卡（👍/👎/💬评论/提交反馈）。用户想把反馈卡那套样式利用起来改成审批卡；另要在 Web 配置加“工作路径”（agent.workspace，schema 和 /api/config 已存在但 Web「网关配置」页只有只读 stat，无输入框）。因审批卡改造涉及较大前端改动且“改造反馈卡 vs 新增同款审批卡”、默认工作路径值未定，已向用户提两个确认问题，本轮未改代码。待确认后再动手。
++- [2026-12-20 20:06] [工作记录] TinyClaw 审批卡替换反馈卡 + 工作路径配置项 — 按用户确认「把反馈卡改造成审批卡，反馈功能和代码不要了」完成改造（examples/admin.html 与 fpk/project/app/examples/admin.html 同步、完全一致，JS 用 node --check 通过）。移除内容：feedback-container CSS 整块、handleFeedback/toggleFeedbackComment/submitFeedbackWithComment 三个函数、两处 assistant 消息里的反馈卡渲染（👍👎💬/提交反馈），页面已无 feedback-container 与 /api/feedback 提交调用（feedback-trend 分析面板保留未动）。新增：原样式位置换成内联审批卡 .approval-container，action.plan_confirm 事件不再弹全屏模态框而是把审批卡插到 #chatMessages，含工具列表、👍赞成/👎反对按钮，点击调用已有 confirmAction→session.confirm_action（sessionKey/planId/confirmed），60 秒提示；浏览器验证：卡片在对话流内、按钮发送正确 JSON-RPC planId/confirmed、卡片移除。另在「网关配置」面板新增“工作路径 (agent.workspace)”输入框+保存/重载（PATCH /api/config，打开网关面板自动加载），默认写入当前仓库 /home/deepin/deepseek/workspace/TinyClaw；重启二进制使配置生效，新 PID 1745，/api/config 确认 workspace 正确、exec_enabled true；对话冒烟测试正常。注：工具触发类问题的审批流程需真实 plan_id 才能端到端验证，本轮用模拟事件验证了卡片与按钮逻辑；早前 USER_DENIED_ERROR 是审批超时而非断连。
++- [2026-12-20 20:29] [工作记录] TinyClaw 修复：SSE payload 解包（统计/审批卡）+ 输入框底部对齐 — 继续修 TinyClaw WebUI（两份 admin.html 同步，JS node --check 通过，HTML 运行时读取无需重编译/重启）：
++1) 输入框底部对齐：`.chat-card` 改为 `height:calc(100vh - 150px); min-height:420px`，`.chat-messages` 去掉 max-height:360px 改 `flex:1 1 auto; min-height:0`，`.chat-input-container` 加 `margin-top:auto; flex:0 0 auto; border-top`。浏览器实测消息区铺满、输入框贴在卡片底部（card bottom 712/input bottom 692）。
++2) 上下文条（输入/输出/总计、摘要/消息/压缩）不生效根因：后端 SSE 用 serde tagged enum 序列化为 `{"type":"...","data":{...}}`，前端 SSE listener 直接读外层 `data.session_id`/`data.input_tokens` 全为 undefined；实测抓到 turn.usage raw payload 确认。修复：listener 里检测 `!('session_id' in data) && data.data` 就 unwrap 内层对象再分发。第二个坑：`handleSseChatEvent` 开头按 `session_id !== chatCurrentSession` 过滤，而 token/summary 是全局累计统计，别的会话事件被丢；把 `turn.usage`/`context.summarized` 处理提到过滤之前并 return。验证：注入其他 session 的 usage/summary 事件，显示变成 1.2K/56/1.3K 与 1/7/13%。
++3) 审批卡不弹出：同一 wrapper bug 导致 `data.plan_id`/`data.tools` undefined → `action.plan_confirm` 分支不触发 → 后端 60s 超时自动拒绝（用户感知 300s）。修复 wrapper 后，浏览器实测真实问题「当前工作路径是什么？」产生 `action.plan_confirm` 事件（exec pwd），审批卡出现在对话流、工具列表正确；点赞成发出 `session.confirm_action`。保留了「工作路径」配置项（上轮已加，默认当前仓库）。
++本轮未改后端、未重启二进制（PID 1745 仍在）。待观察：用户实际页面上批准真实计划后 agent 能否给出工作路径答案（本轮验证到卡片出现与确认请求发出，未等到最终答案）。
++- [2026-12-20 20:50] [工作记录] TinyClaw 去摘要条/去提示条 + 取消状态与审批卡修复 — 继续修 TinyClaw WebUI（两份 admin.html 同步，JS node --check 通过，刷新浏览器即生效，二进制 PID 1745 未重启）：
++1) 按用户要求删除摘要条：移除 HTML 里的 `#summaryUsageDisplay` 整块（摘要/消息/压缩），上下文条只剩 token 统计 + 清空；`updateSummaryStats*` JS 留着但 display 为空时安全 no-op。
++2) 去掉每次回复弹出的三个提示条：删除 `context.health`、`agent.self_evaluation`、`skill.recommended` 三个 SSE 分支里的 `showToast(...)` 调用（侧栏面板本身保留）。浏览器实测注入这三类事件后 toast 增加 0。
++3) 取消后发送按钮卡在"取消"不可用：根因是按钮状态只靠 SSE `turn.cancelled` 恢复，而该事件被会话过滤或缺失时不会恢复。修复：`session.cancel` 的 WS 响应（`result.cancelled` 字段）直接恢复 UI 并显示「✅ 已取消当前请求」或「当前没有正在执行的请求」；`cancelChatTurn()` 点击时乐观恢复；`confirmAction(deny)` 也恢复；`turn.cancelled`/`action.denied` 事件处理移到会话过滤之前并统一恢复；新增 `streamMsgElementReset()` 清 streaming 状态。实测从"取消 inline-block/发送 none"恢复到"取消 none/发送 inline-block/input 可用"。
++4) 审批卡不弹：再加一层保险——`action.plan_confirm` 处理提到会话过滤之前（审批提示不能因 session_id 不匹配被静默丢弃而超时拒绝）。实测即使 session 不匹配也弹卡。浏览器还实测真实「当前工作路径是什么？」会产生 action.plan_confirm（exec pwd）并弹卡。
++- [2026-12-20 21:22] [工作记录] 审批确认未达后端根因与端到端验证：session 对齐 + 300s 超时 — CDP 继续定位「审批卡点了但没到后端/仍被拒」：两个真因均已修复并端到端验证。
++1) 前端 session 不匹配：`confirmAction()` 原先固定发 `chatCurrentSession`，但 `action.plan_confirm` 事件的 session_id 可能与之不同（CDP 实测事件 session=cdp3-... 而 chatCurrentSession=84f8...），后端 `confirm_action(session_key, plan_id, ...)` 虽只看 plan_id，但日志会显示 session 不一致；修复为 `showConfirmDialog(planId, tools, sessionId)` 保存 `currentConfirmSession`，确认时发该 session。
++2) 后端审批等待仅 60s，用户读卡+点击不及即超时拒绝（日志：turn denied 13:03:19.223，confirm 13:03:19.224 晚 1ms）。把 `src/agent/client.rs` 的 `timeout(Duration::from_secs(60), confirm_rx)` 改为 300s；需重新编译（docker-musl-build.sh）。重编译完成后注意旧二进制正在运行导致 `cp: 文本文件忙`，必须先停旧进程再 cp 新二进制再启动。
++3) 端到端验证（新二进制 PID 2126）：CDP 发 question「当前工作路径是什么？」→ action.plan_confirm 弹卡（plan_id=79de43a3…）→ 真实点击赞成（**不要 stub chatWs.send，否则请求被吞、只留本地提示**）→ 后端日志：`Incoming JSON-RPC request method=session.confirm_action`、`Action plan confirmation sent to agent`、`Tool execution completed tool=exec success=true`、`Tool loop turn 2`、`JSON-RPC request succeeded method=agent.turn`。审批链路彻底打通。
++遗留显示问题：agent 的 assistant.text SSE 事件 session_id 是提问时传的 sessionKey（如 approve-real-...），而 chatCurrentSession 是会话下拉里的 UUID，`handleSseChatEvent` 的会话过滤会把该回复丢掉，前端可能看不到最终答案（后端日志显示 turn 成功）。
++- [2026-12-20 22:51] [工作记录] 修复审批永久拒绝三大根因：WS 串行死锁 + UTF-8 panic + 会话UUID — 彻底修复审批卡「点了但没到后端、超时被拒」的真因（此前 session 对齐/300s 超时都只是表象）：
++1) **WS 死锁（核心）**：`serve_chat_socket`（src/http/routes.rs）原先用 `socket.recv().await` 串行处理——`handle_request(agent.turn).await` 在等待审批时（最多 300s）阻塞整个 recv 循环，导致后续的 `session.confirm_action` 请求根本无法被读取，确认永远到不了后端，turn 超时被拒。CDP 铁证：前端 readyState=1 但后端 `ws_connections:0`、grep confirm_action 日志为 0、连手动发的 ping 都没 Incoming 日志。修复：socket.split() 拆读写，reader 循环把每个请求 `tokio::spawn` 独立处理，响应通过 mpsc channel（`WsOut::Text/Pong` enum）回写；SplitStream 用 `StreamExt::next()` 不是 `recv()`；需 `use futures_util::{SinkExt, StreamExt}`。修复后实测：turn 等待期间 confirm_action 被读取处理（Action plan confirmation sent/processed → Tool execution completed exec success → agent.turn succeeded），最终回复显示工作路径。
++2) **UTF-8 panic**：turn_history.rs 的 `&response[..500]` 按字节切片中国字会 panic，tokio worker 崩溃会 drop confirmation oneshot → 被当成拒绝。CDP 日志抓到 `byte index 500 is not a char boundary ... '件'`。修复：全部改用 `chars().take(n).collect::<String>()`，涉及 turn_history.rs(2处)、client.rs、turn_feedback.rs、turn_log.rs(3处)、turn_summary.rs、runtime.rs(2处)、chat.rs。
++3) **会话 UUID**：前端 `updateChatSessionSelector` 每 5s 把不在列表里的 chatCurrentSession 静默改成 sessions[0].id，导致自定义 sessionKey 的 SSE 回复被会话过滤丢弃。修复：不再静默切换，改为在下拉里插入 current 选项；新增 `activeTurnSession`（sendChatMessage 时设为 chatCurrentSession），SSE 过滤允许 `eventSessionId === activeTurnSession`；assistant.text WS 通知已有 msgSession 检查。
++验证：问「当前工作路径是什么？」→ 审批卡弹（plan_id 正确）→ 等 6 秒点赞成 → 后端日志 confirm_action 到达且处理成功、exec pwd 执行成功、turn succeeded、无 panic、前端显示「当前工作路径是：/home/deepin/deepseek/workspace/TinyClaw」。二进制重编译约 15 分钟（宿主 load 10-13），新 PID 307。重编译时注意 setsid 分离的脚本父进程可能被 tool abort 杀掉，但 docker 容器仍会完成编译并把产物写到共享 .build/target-musl，之后手动 cp + 重启即可。
++- [2026-12-20 23:18] [工作记录] 修复 IM 配置保存 422：listen_port 空字符串需转数字 — 修复 IM 配置保存不了（CDP 定位）：用户在 Web「IM 通道配置」填 QQ AppID/AppSecret 点保存，PATCH /api/config 返回 422：`channels.webhook[0].listen_port: invalid type: string "", expected u16`。根因：`IM_FIELDS` 里 webhook.listen_port 定义为 'number'，但 renderImForm 把非 checkbox 字段全渲染成 `<input type="text">`，saveImConfig 无脑发 `el.value`（空字符串 ""），后端 QQConfig/WebhookConfig 的 listen_port 是 u16，反序列化失败，导致整个 channels 保存失败（连 QQ 凭据也存不进去）。修复：saveImConfig 遍历表单时按 `IM_FIELDS[name]` 的 type 元数据转换，`def[2]==='number'` 时 `value = value===''?0:Number(value)`（非 finite 归 0）。两文件同步，JS node --check 通过。CDP 验证：填 QQ AppID/AppSecret（凭据不写入记忆）（密钥不写入记忆），PATCH 返回 200，listen_port 以 number 0 发送，磁盘 config.json 的 channels.qq 正确保存 app_id/app_secret，/api/config 回读一致且 GET 不泄露 agent apiKey。注意：PATCH 的响应体会回显完整 config（含 api_key 明文），GET /api/config 才隐藏——这是另一个潜在安全问题，未在本轮处理。另：CDP 用 browser_open 到同一 URL 会用 Chrome 缓存的旧 JS，改完 HTML 必须 `location.reload(true)` 强刷（或 Ctrl+F5）才能加载新函数；判断方法 `saveImConfig.toString().includes("'number'")`。
++- [2026-12-20 23:43] [工作记录] TinyClaw PATCH→PUT 兼容改造完成并验证；构建容器去掉 --rm — 按用户要求完成 TinyClaw 手机 WebView 兼容改造：PATCH → PUT。后端 src/http/routes.rs 给原 6 个 PATCH 路由各自并联注册 PUT 复用同一 handler（/api/config、/api/sessions/{id}、/api/preferences、/api/alerts/rules/{category}/{rule_name}、/api/summarizer/config、/api/safety/config），PATCH 保留兼容；前端 examples/admin.html 与 fpk/project/app/examples/admin.html 把 7 处 `method:'PATCH'`（含 1 处 `{method:'PATCH'}`）全改 PUT，两份一致、node --check 通过。docker-musl-build.sh 按用户要求去掉 `--rm`：改为 `docker run -d --name <TAG>` + `docker wait` + `docker logs | tail` + `docker stop`（保留容器不删）；TAG 默认 tinyclaw-musl-build，容器名后来简化为 `${TAG//[^a-zA-Z0-9_-]/_}`（去掉重复前缀）。踩坑：编译中途修改脚本文件导致运行中的 bash 读到错位内容报「未预期的符号(附近有语法错误」，但 docker 容器内编译本身已完成（7m58s），手动 cp 产物 + stop 容器 + 重启即可。新二进制 PID 578。验证：curl PUT /api/config、PUT /api/summarizer/config 均 200，PATCH 仍 200；CDP 强刷后 saveImConfig.toString() 含 'PUT' 不含 'PATCH'，填 QQ AppID/AppSecret 保存返回 method=PUT、status=200、磁盘 config.json 的 qq.app_id/app_secret 正确落盘。构建容器 tinyclaw-musl-build-tinyclaw-musl-build 处于 Exited(0) 保留状态。
++- [2026-12-21 00:11] [工作记录] 修复 QQ Bot 不上线：tokio-tungstenite 缺 rustls-tls 特性 — 修复 QQ Bot 保存配置后不上线。根因：Cargo.toml 的 `tokio-tungstenite = "0.26"` 没启用 TLS 特性，QQ/钉钉/飞书 channel 用 `connect_async` 连 `wss://` gateway 时报 `TLS support not compiled in`，channel listener 直接失败。修复：改为 `tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }`（纯 rustls，适合 musl 静态编译，不用 native-tls/OpenSSL）；用 docker 容器 `cargo update --offline -p tokio-tungstenite:0.26.2` 更新 Cargo.lock（0.26.2 依赖增加 rustls/tokio-rustls/webpki-roots）；docker-musl-build.sh 重新编译（8m06s，二进制 21M→22M）。验证：curl POST https://bots.qq.com/app/getAppAccessToken 用配置里的 AppID/Secret 返回 200 + access_token（凭据正确、网络通，密钥不入记忆）；重启后日志无 TLS 错误；`ss -tnp | grep pid` 显示进程有到腾讯 <QQ gateway IP>:443 的 ESTAB 连接且 15s 后仍在，即 QQ WSS gateway 在线（QQ channel 代码除一个 debug 外几乎无日志，日志看不出连接成功，用网络连接判断）。注意：编译完 cp 新二进制又遇「文本文件忙」（旧二进制在运行），须先停旧进程再 cp。配套背景：上一轮刚把 PATCH→PUT 改造完并重启过（PID 578），本轮最终新 PID 902。
++
++## 经验教训 Lessons Learned
++
++- [2026-12-20 17:36] [经验教训] 本机 Docker/Alpine 编译 musl 的网络坑与验证方法 — 本机 Docker 容器内 `dl-cdn.alpinelinux.org` 报 Permission denied、`crates.io` 索引超时：apk 源换 `https://mirrors.aliyun.com/alpine`（USTC 也可用，清华 TUNA 部分 index 被拦），cargo 用 `sparse+https://rsproxy.cn/index/`（rsproxy sparse 有效）；rust:alpine 镜像默认已装 musl target 和 gcc，但仍需 `apk add build-base musl-dev` 提供 crti.o，否则 rusqlite bundled 链接报 `cannot find crti.o`。静态校验优先 `file | grep 'statically linked'`，`ldd` 文案随 locale 变化（中文环境输出"不是动态可执行文件"）会误报。本机 load average 长期 9~12/12 核（baidunetdisk 等容器占 CPU），Docker 未设 cpu/memory 限额，编译慢是资源竞争而非配额限制；容器每次 `--rm` 重跑 apk add 反而成为主要等待。沙箱内 docker build/run 需可写 `DOCKER_CONFIG`（项目 `.docker/config.json` 写 `{"auths":{}}`），避免 credential helper 报 D-Bus 错误。注意 parent shell 被 abort 会杀掉 nohup 起的后台脚本。
++- [2026-12-20 17:44] [经验教训] TinyClaw Web 对话验证与远程 WS 修复：/api/ws 同源 — TinyClaw Web 对话实测的可复用方法：配置写在隔离 HOME 的 `~/.config/tiny_claw/config.json`（camelCase 字段：agent.model/providerFamily/apiKey/apiBase）；OpenAI 兼容 `/v1` 端点用 providerFamily=`openai` + model=`hy4flash`。启动：`HOME=<testhome> TINYCLAW_HTTP_PORT=18899 ./build-binaries/tiny_claw_aarch64_musl </dev/null`（默认进交互模式，stdin 关掉即可后台跑）。Web UI 同源聊天接口是 `ws://<host>:<http_port>/api/ws`（不是 gateway 的 18790/18791），发 JSON-RPC `{"jsonrpc":"2.0","id":"1","method":"agent.turn","params":{"message":"...","sessionKey":"..."}}`；`/api/status` 看模型，`/api/config` 确认 apiKey 被隐藏，`/api/sessions/{key}/messages` 查历史。纯 Python stdlib socket+base64+struct 即可做 WS 客户端，无需第三方库；测试客户端若直接关 TCP 不发 Close 帧，日志会出现无害的 `Chat WS error: Connection reset without closing handshake`。远程/LAN/云访问 WS 连不上的根因是 admin.html 硬编码 `window.location.hostname + ':18790'`；已把 `examples/admin.html` 与 `fpk/project/app/examples/admin.html` 两处改为 `window.location.host + '/api/ws'`（同源，跟随 HTTP 端口与 https→wss），只需开放 Web 一个端口，gateway `bind` 可保持 127.0.0.1。改完需重启进程让运行时读取新 examples/ 页面；fpk 包需下次打包才带上。实测运行实例 18899 提供的新页面发 agent.turn 得到正常模型回复。注意：dsh-memoir 收尾会把 PROJECT_MEMORY.md 重写成插件投影，`git status` 里的 `M PROJECT_MEMORY.md` 不是手工改动。
++- [2026-12-20 18:14] [经验教训] flex 纵向容器里 flex-basis:100% 会撑高；状态字段别在全局 catch 写 — CSS flex 布局踩坑：在 `display:flex; flex-direction:column` 的父容器里，子项用 `flex:0 0 100%` 的 flex-basis 作用于**主轴（这里是高度）**，会把该子项撑到父容器 100% 高（实测 TinyClaw chat-card 里的 `.chat-toolbar-context` 被撑到 480px，把消息区挤出卡片）。要让一个子项占满整行宽度但不改变高度，用 `width:100%; flex:0 0 auto` 而不是 `flex:0 0 100%`。另：前端全局 `catch` 里写业务状态字段（如"系统状态=错误"）会让任意下游渲染异常伪装成后端故障；正确做法是只让对应数据请求自己的 try/catch 拥有该状态字段，其他渲染异常只记 console。验证方式：浏览器里 stub 一个下游 render 函数抛错，确认顶部状态仍不被污染。
++- [2026-12-20 19:50] [经验教训] TinyClaw USER_DENIED_ERROR 的真实含义：审批超时而非断连 — TinyClaw 中 `USER_DENIED_ERROR: Action was denied by user` 常不是网络断连，而是 Agent 发起工具调用后发出 `action.plan_confirm` 等待审批；未点确认或 60s 超时即返回该错误，Web 端易被误读为“连接错误”。排查先看日志里是否有 `Tool loop turn`、`action.plan_confirm`、`Action denied`，再看进程/端口是否在。现有协议方法为 `session.confirm_action`（params: sessionKey/planId/confirmed），前端模态框由 `action.plan_confirm` 事件触发；反馈卡的 👍/👎/💬 是独立的 turn feedback，与工具审批无关。
++- [2026-12-20 20:29] [经验教训] serde tagged enum 的 SSE payload 需解包 data.data；全局统计别放在会话过滤后 — 前后端联调踩坑：Rust 端用 `#[serde(tag=\"type\", content=\"data\")]` 序列化事件时，SSE/WS 收到的是 `{"type":"x","data":{...}}` 两层结构；前端如果按扁平对象读 `data.session_id`/`data.plan_id` 会全 undefined，导致统计不更新、审批卡不弹、事件被误判为其他会话。前端务必先解包内层 `data.data`。另一个坑：全局累计统计（tokenUsageTotal、summaryStats）若在按当前会话过滤的事件处理函数里更新，会丢掉其他会话的事件；这类全局统计要在会话过滤之前处理。验证方法：浏览器里开 EventSource 抓 `e.data` 原文，或注入合成事件直接调处理函数看 DOM 数字是否变化。
++- [2026-12-20 21:00] [经验教训] CDP 定位审批卡不弹真因：eventTypes 漏注册 + 页面需刷新 — 用 CDP 实测定位审批卡最终根因：此前前端 SSE listener 的 `eventTypes` 数组没有注册 `action.plan_confirm` 和 `action.denied` 两个事件名，尽管 `handleSseChatEvent` 里有对应分支、eventLog 也显示事件到达，但 listener 根本没调用 handler，所以卡不弹（合成事件直接调 handler 的测试会误判为通过）。修复：在 eventTypes 列表里加入这两个事件名（两文件同步）。**关键教训：改 admin.html 的 JS 后必须刷新浏览器页面才生效；仅后端/文件改了而浏览器还开着旧页面，SSE 监听器仍是旧列表，会误以为修复无效。** 刷新后 CDP 完整验证：trace 显示 `handleSseChatEvent('action.plan_confirm')` → `showConfirmDialog()` → 审批卡出现（planId 正确、工具 exec pwd、👍赞成/👎反对），点赞成发出 `session.confirm_action`（planId/confirmed 正确）且卡片移除。`action.denied` 事件也能触发"操作已被拒绝"提示，取消按钮状态恢复正常。
++- [2026-12-20 21:22] [经验教训] 调试 WS 请求别用吞掉 send 的 stub；替换运行中二进制要先停进程 — 用 CDP/浏览器评测功能验证「点击后请求没到后端」时，若为了抓包把 `chatWs.send` 替换成 stub，请求会被吞掉，页面只显示本地的「✅ 已允许执行计划」假象，后端日志不会有 confirm_action——误判为前端没发送。验证真实链路时要么不 stub 直接点、直接看后端日志，要么 stub 里调用原始 send 转发。另：docker-musl-build.sh 编译成功后 `cp` 新二进制若报「文本文件忙」，是旧二进制正在运行，需先停旧进程再 cp 再启动。
++- [2026-12-20 22:51] [经验教训] WS 串行 await 死锁与 UTF-8 字节切片 panic 的排查范式 — 高价值排障经验：WebSocket 服务端若在同一循环里 `await` 处理耗时请求（如等待人工审批的 agent.turn），会阻塞 recv，导致客户端后续发的确认/取消请求永远读不到——表现为「前端显示已发送、后端日志却没有该请求、连接像死了（readyState 仍=1 但服务端不再收消息）」。排查铁证：对比前端 WS send 与后端 `Incoming JSON-RPC request` 日志、看 ws_connections 指标。修复范式：socket.split() 拆 reader/writer，reader 只负责 spawn 任务，响应走 mpsc 回写，绝不在 recv 循环里 await 慢操作。另：Rust 里 `&some_utf8_str[..N]` 按字节切片中文会 panic（char boundary），凡预览/截断一律用 `chars().take(N).collect::<String>()`；tokio worker panic 会 drop oneshot，把「审批等待」变成「拒绝」。CDP 验证真实链路时不要 stub `chatWs.send`（会吞请求制造假象）。
++- [2026-12-20 23:18] [经验教训] HTML 表单数字字段转 serde 类型；CDP 测试前确认强刷 — 前端表单向 Rust serde 后端 PATCH 配置时，HTML input 的 value 永远是字符串；后端字段若是 u16/u32 等数字类型（如 webhook.listen_port），空字符串会导致 422 `invalid type: string "", expected u16`，整批配置（包括同请求里的凭据）都保存失败。修复范式：前端按字段元数据把数字字段显式 `Number(value)`，空值给 0。另：CDP/browser_open 到同一 URL 可能命中 Chrome 缓存的旧 JS，改完页面后 `browser_open` 看到的还是旧函数；用 `location.reload(true)` 强刷，并用 `someFunction.toString().includes('新代码片段')` 确认加载的是新代码，否则会在旧代码上测试得出错误结论。
++- [2026-12-20 23:43] [经验教训] 别在后台 bash 运行时改脚本文件；容器编译成功但脚本报错的辨别 — 高价值教训：**不要在后台 bash 脚本正在运行时修改该脚本文件**——bash 是逐行/按块读取脚本的，运行中改文件会导致读取位置错位，报「未预期的符号附近有语法错误」等怪错，看起来像脚本坏了，但实际 docker 容器里的编译任务可能已成功完成。处理：等任务结束再改脚本；若已发生，先看容器日志/产物时间戳确认真实结果，再手动完成收尾（cp 产物、停容器），不要盲目重跑 8 分钟的编译。另：docker-musl-build.sh 用 `docker run -d --name` + `docker wait` 模式时，容器完成后是 Exited 状态，需显式 `docker stop`（幂等）并保留容器，符合用户「不要 --rm，用完停掉」的要求。
++- [2026-12-21 00:11] [经验教训] wss 客户端 musl 编译需 tokio-tungstenite 启用 rustls-tls；用 ss 验证长连接 — Rust musl 静态编译里凡是用 `connect_async` 连 `wss://` 的地方（QQ/钉钉/飞书 WebSocket gateway 等），`tokio-tungstenite` 必须显式启用 TLS feature，否则运行期报 `URL error: TLS support not compiled in`。musl/静态场景选 `features = ["rustls-tls-webpki-roots"]`（纯 rustls + webpki roots，无需系统 OpenSSL/native-tls），比 native-tls-vendored 更适合 Alpine。改 Cargo.toml features 后要同步更新 Cargo.lock（可在挂了本地 registry 缓存的容器里 `cargo update --offline -p <crate>:<version>`），再重新编译。判断 channel 是否真连上：有些 channel 源码几乎没有 info 日志，别只看日志——用 `ss -tnp | grep <pid>` 看是否有到服务端 443 的常驻 ESTAB 连接（QQ gateway  IP 段如 <QQ gateway IP>），再配合 API 层 getAppAccessToken 200 验证凭据/网络。验证渠道配置时不要把 access_token/app_secret 写进记忆或日志。
++
++## 备注 Notes
++
++- [2026-12-20 23:03] [备注] TinyClaw 三套通信系统关系：2 端口 + JSON-RPC 协议，Web 场景只需 HTTP — 向用户说明 TinyClaw 三套通信系统的关系（查证 src/main.rs、src/http/routes.rs、src/gateway/server.rs、src/tui/gateway_client.rs）：严格说是 2 个网络端口 + 1 种消息协议。HTTP 服务（TINYCLAW_HTTP_PORT，测试实例 18899）= 静态 admin.html + REST API（约 70 个 /api/* 端点）+ SSE 事件流 /api/events + 同源 WS /api/ws；独立 gateway WS（config.gateway.bind，默认 :18790）跑在另一个端口。同源 /api/ws 与独立 gateway WS 都调用同一个 handle_request()，分发完全相同的 JSON-RPC 2.0 方法（agent.turn / session.confirm_action / session.cancel / tools.list 等），所以 JSON-RPC 是协议层而非独立传输。用途：Web UI 场景只需 HTTP 一个端口（聊天走同源 WS、管理走 REST、事件走 SSE），gateway.bind 可保持 127.0.0.1:18790 不对外暴露；独立 gateway WS 主要服务内置 TUI（src/tui/gateway_client.rs 写死 ws://127.0.0.1:18790）和 webhook channel。结论：不是三套都要——Web 场景一套 HTTP 端口足够；若不用 TUI 理论上可砍掉 18790，但代码里 TUI/webhook 强依赖，不建议删。
++- [2026-12-20 23:24] [备注] TinyClaw PATCH 使用面盘点（手机WebView兼容，待改造） — 用户提醒：手机端老 WebView 真正不支持的是 PATCH（PUT/GET 实测可用，来自 crush-deploy 项目记忆 b449dbbb3deb 等）。据此盘点 TinyClaw 的 PATCH 使用面：前端 examples/admin.html（与 fpk/project/app/examples/admin.html 同步）共 7 处 `method:'PATCH'`：① /api/config 保存 Provider ② /api/config 保存 IM 通道 ③ /api/config 保存工作路径 ④ /api/config 配置编辑器保存 ⑤ /api/safety/config ⑥ /api/alerts/rules/{category}/{rule}?enabled= 切换告警规则 ⑦ /api/summarizer/config。后端 src/http/routes.rs 共 6 个 PATCH 路由：/api/config(config_patch)、/api/sessions/{id}(session_rename)、/api/preferences(preferences_update)、/api/alerts/rules/{category}/{rule}(alerts_rules_update)、/api/summarizer/config(summarizer_config_update)、/api/safety/config(safety_config_update)。后端已有 PUT 路由 5 个：/api/skills/{name}、/api/sessions/{id}/skills/{skill}、/api/sessions/{id}/notes/{note}、/api/sessions/{id}/instructions、/api/sessions/{id}/profile，前端也用 PUT 调它们（手机端应正常）。已向用户建议改造方案：后端给 6 个 PATCH 路由同时注册 PUT（复用 handler，不动逻辑），前端把 7 处 PATCH 改 PUT；涉及后端路由变更需重新编译二进制+强刷浏览器。本轮仅盘点，未改代码，等用户确认是否动手。
+diff --git a/docker-musl-build.sh b/docker-musl-build.sh
+new file mode 100755
+index 0000000..0f85e5f
+--- /dev/null
++++ b/docker-musl-build.sh
+@@ -0,0 +1,92 @@
++#!/usr/bin/env bash
++# 用 Docker 在 Alpine/musl 环境里编译 TinyClaw 的 aarch64 静态二进制。
++# 本机就是 linux/arm64，走「原生编译」即可，无需交叉编译器。
++#
++# 用法:
++#   ./docker-musl-build.sh [镜像] [版本标签]
++#   例:
++#     ./docker-musl-build.sh                          # 默认 rust:1.90-alpine
++#     ./docker-musl-build.sh rust:1.90-alpine v1
++#
++# 产物: ./build-binaries/tiny_claw_aarch64_musl
++set -euo pipefail
++cd "$(dirname "$0")"
++ROOT="$(pwd)"
++
++IMAGE="${1:-rust:1.90-alpine}"
++TAG="${2:-tinyclaw-musl-build}"
++
++# 沙箱里 ~/.docker 只读；给 docker 一个可写的 config 目录，避免凭据助手报 D-Bus 错误
++export DOCKER_CONFIG="${DOCKER_CONFIG:-$ROOT/.docker}"
++mkdir -p "$DOCKER_CONFIG"
++[ -f "$DOCKER_CONFIG/config.json" ] || printf '{"auths":{}}\n' > "$DOCKER_CONFIG/config.json"
++
++CACHE_DIR="$ROOT/.build"
++OUT_DIR="$ROOT/build-binaries"
++mkdir -p "$CACHE_DIR/cargo-registry" "$CACHE_DIR/cargo-git" "$CACHE_DIR/target-musl" "$OUT_DIR"
++
++log() { printf '\033[1;32m[build]\033[0m %s\n' "$*"; }
++die() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
++
++log "使用镜像: $IMAGE ($(docker image inspect --format '{{.Architecture}}/{{.Os}}' "$IMAGE" 2>/dev/null || echo '需拉取'))"
++log "确认镜像（本地优先，缺失才拉取）..."
++if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
++  docker pull "$IMAGE" >/dev/null || die "镜像拉取失败: $IMAGE"
++fi
++
++CONTAINER="${TAG//[^a-zA-Z0-9_-]/_}"
++log "编译 aarch64-unknown-linux-musl 静态二进制（首次约 5-15 分钟）..."
++log "构建容器: $CONTAINER（不用 --rm，编译结束后停止即可）"
++if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER"; then
++  log "清理同名旧容器 $CONTAINER ..."
++  docker stop "$CONTAINER" >/dev/null 2>&1 || true
++  docker rm "$CONTAINER" >/dev/null 2>&1 || true
++fi
++docker run -d --name "$CONTAINER" \
++  -v "$ROOT":/src -w /src \
++  -v "$CACHE_DIR/cargo-registry":/usr/local/cargo/registry \
++  -v "$CACHE_DIR/cargo-git":/usr/local/cargo/git \
++  -v "$CACHE_DIR/target-musl":/src/target \
++  -e RUSTFLAGS='-C target-feature=+crt-static' \
++  -e CARGO_NET_GIT_FETCH_WITH_CLI=true \
++  "$IMAGE" \
++  sh -c 'set -e
++    # dl-cdn.alpinelinux.org 在本机被拦，换阿里云镜像
++    sed -i "s#https://dl-cdn.alpinelinux.org/alpine#https://mirrors.aliyun.com/alpine#" /etc/apk/repositories
++    # 装 musl C 工具链（rusqlite bundled 静态链接要有 crti.o / cc）
++    apk add --no-cache build-base musl-dev >/dev/null
++    # crates.io 直连在本机容器内会超时，用 rsproxy 稀疏镜像
++    mkdir -p /usr/local/cargo
++    cat > /usr/local/cargo/config.toml <<CFG
++[source.crates-io]
++replace-with = "rsproxy-sparse"
++[source.rsproxy-sparse]
++registry = "sparse+https://rsproxy.cn/index/"
++CFG
++    rustc --version
++    cargo build --release --locked --target aarch64-unknown-linux-musl'
++BUILD_RC=0
++log "等待构建容器 $CONTAINER 完成 ..."
++docker wait "$CONTAINER" >/dev/null || BUILD_RC=1
++docker logs "$CONTAINER" 2>&1 | tail -30
++log "停止构建容器 $CONTAINER（保留容器，不删除）..."
++docker stop "$CONTAINER" >/dev/null 2>&1 || true
++[ "$BUILD_RC" -eq 0 ] || die "构建容器退出码非 0，见上方日志"
++
++BIN="$CACHE_DIR/target-musl/aarch64-unknown-linux-musl/release/tiny_claw"
++[ -x "$BIN" ] || die "编译产物不存在: $BIN"
++cp "$BIN" "$OUT_DIR/tiny_claw_aarch64_musl"
++chmod 755 "$OUT_DIR/tiny_claw_aarch64_musl"
++
++log "产物: $OUT_DIR/tiny_claw_aarch64_musl ($(du -h "$OUT_DIR/tiny_claw_aarch64_musl" | cut -f1))"
++log "校验:"
++file "$OUT_DIR/tiny_claw_aarch64_musl"
++# file 输出里带 "statically linked" 是权威判据（ldd 文案随 locale 变化，不可靠）
++if file "$OUT_DIR/tiny_claw_aarch64_musl" | grep -q 'statically linked'; then
++  log "静态链接校验通过 ✅"
++else
++  die "不是静态可执行文件，请检查 RUSTFLAGS"
++fi
++log "完成。本地运行测试示例（无 --help，直接启动交互/TUI）："
++log "  HOME=/tmp/tinyclaw-test TINYCLAW_HTTP_PORT=18899 $OUT_DIR/tiny_claw_aarch64_musl --chat"
++log "  HOME=/tmp/tinyclaw-test $OUT_DIR/tiny_claw_aarch64_musl --tui"
+diff --git a/examples/admin.html b/examples/admin.html
+index f065b25..e2b64e4 100644
+--- a/examples/admin.html
++++ b/examples/admin.html
+@@ -23,22 +23,30 @@
+         }
+         header {
+             background: rgba(255,255,255,0.1);
+-            padding: 20px;
+-            border-radius: 12px;
+-            margin-bottom: 20px;
++            padding: 5px 12px;
++            border-radius: 8px;
++            margin-bottom: 10px;
+             backdrop-filter: blur(10px);
+             display: flex;
+             justify-content: space-between;
+             align-items: center;
++            gap: 10px;
+         }
+         h1 {
+-            font-size: 28px;
++            font-size: 16px;
+             color: #00d9ff;
++            margin: 0;
++            line-height: 1.25;
++        }
++        .header-actions .btn {
++            padding: 4px 9px;
++            font-size: 11px;
++            margin-top: 0;
+         }
+         .version {
+             color: #888;
+-            font-size: 14px;
+-            margin-top: 5px;
++            font-size: 11px;
++            margin-top: 2px;
+         }
+         .header-actions {
+             display: flex;
+@@ -1567,7 +1575,8 @@
+         
+         /* Chat functionality */
+         .chat-card {
+-            height: 520px;
++            height: calc(100vh - 150px);
++            min-height: 420px;
+             display: flex;
+             flex-direction: column;
+         }
+@@ -1627,25 +1636,44 @@
+             margin-left: 8px;
+         }
+         .chat-messages {
+-            flex: 1;
++            flex: 1 1 auto;
++            min-height: 0;
+             overflow-y: auto;
+             padding: 15px;
+             background: rgba(0,0,0,0.25);
+             border-radius: 8px;
+             margin-bottom: 12px;
+-            max-height: 360px;
+         }
+         .chat-toolbar {
+             display: flex;
++            flex-wrap: wrap;
+             gap: 8px;
+             margin-bottom: 10px;
+             align-items: center;
+         }
+         .chat-search-box {
+-            flex: 1;
++            flex: 1 1 220px;
++            min-width: 180px;
++            display: flex;
++            gap: 8px;
++            align-items: center;
++        }
++        /* Context stats: left-aligned under the search row, never off-screen */
++        .chat-toolbar-context {
++            width: 100%;
++            flex: 0 0 auto;
+             display: flex;
++            flex-wrap: wrap;
+             gap: 8px;
+             align-items: center;
++            justify-content: flex-start;
++            text-align: left;
++        }
++        .chat-toolbar-context .chat-btn-icon { margin-left: auto; }
++        @media (max-width: 720px) {
++            .chat-toolbar-context .chat-btn-icon { margin-left: 0; }
++            .chat-status { gap: 6px; }
++            .chat-toolbar-context { gap: 6px; }
+         }
+         .chat-search-input {
+             flex: 1;
+@@ -1983,6 +2011,10 @@
+         .chat-input-container {
+             display: flex;
+             gap: 10px;
++            margin-top: auto;
++            flex: 0 0 auto;
++            padding-top: 4px;
++            border-top: 1px solid rgba(255,255,255,0.08);
+         }
+         .chat-input-container input {
+             flex: 1;
+@@ -2154,86 +2186,60 @@
+             background: rgba(255,82,82,0.2);
+         }
+ 
+-        /* Feedback buttons for assistant messages */
+-        .feedback-container {
++        /* Inline approval card for pending tool execution (replaces feedback card) */
++        .approval-container {
+             display: flex;
+-            align-items: center;
++            flex-direction: column;
++            align-items: flex-start;
+             gap: 8px;
+-            margin-top: 12px;
+-            padding-top: 10px;
+-            border-top: 1px solid rgba(255,255,255,0.1);
+-        }
+-        .feedback-btn {
+-            background: rgba(255,255,255,0.1);
+-            border: 1px solid rgba(255,255,255,0.2);
+-            border-radius: 6px;
+-            padding: 6px 12px;
+-            font-size: 14px;
+-            cursor: pointer;
+-            transition: all 0.2s;
+-            color: #888;
+-        }
+-        .feedback-btn:hover {
+-            background: rgba(255,255,255,0.15);
+-            border-color: rgba(255,255,255,0.3);
+-            color: #eee;
++            margin: 10px 0;
++            padding: 10px 12px;
++            border: 1px solid rgba(255,170,50,0.35);
++            background: rgba(255,170,50,0.06);
++            border-radius: 8px;
+         }
+-        .feedback-btn.active-positive {
+-            background: rgba(34,197,94,0.2);
+-            border-color: rgba(34,197,94,0.4);
+-            color: #22c55e;
++        .approval-title {
++            color: #ffb74d;
++            font-size: 13px;
++            font-weight: 600;
+         }
+-        .feedback-btn.active-negative {
+-            background: rgba(239,68,68,0.2);
+-            border-color: rgba(239,68,68,0.4);
+-            color: #ef4444;
++        .approval-tools {
++            width: 100%;
++            font-size: 12px;
++            color: #ccc;
+         }
+-        .feedback-comment-container {
+-            display: none;
+-            margin-top: 8px;
++        .approval-tools pre {
++            margin: 4px 0 0;
++            padding: 6px 8px;
++            background: rgba(0,0,0,0.3);
++            border-radius: 4px;
++            max-height: 120px;
++            overflow: auto;
++            white-space: pre-wrap;
++            word-break: break-word;
+         }
+-        .feedback-comment-container.show {
+-            display: block;
++        .approval-actions {
++            display: flex;
++            gap: 8px;
++            flex-wrap: wrap;
+         }
+-        .feedback-comment-input {
+-            width: 100%;
+-            padding: 8px 12px;
+-            background: rgba(0,0,0,0.3);
++        .approval-btn {
++            background: rgba(255,255,255,0.1);
+             border: 1px solid rgba(255,255,255,0.2);
+             border-radius: 6px;
+-            color: #eee;
++            padding: 6px 12px;
+             font-size: 13px;
+-            resize: none;
+-            min-height: 60px;
+-        }
+-        .feedback-comment-input:focus {
+-            outline: none;
+-            border-color: #00d9ff;
+-        }
+-        .feedback-submit-btn {
+-            margin-top: 8px;
+-            padding: 6px 16px;
+-            background: rgba(0,217,255,0.2);
+-            border: 1px solid rgba(0,217,255,0.3);
+-            border-radius: 6px;
+-            color: #00d9ff;
+-            font-size: 12px;
+             cursor: pointer;
+             transition: all 0.2s;
++            color: #888;
+         }
+-        .feedback-submit-btn:hover {
+-            background: rgba(0,217,255,0.3);
+-        }
+-        .feedback-sent {
+-            color: #22c55e;
+-            font-size: 12px;
+-            margin-top: 8px;
+-        }
+-        .feedback-error {
+-            color: #ef4444;
+-            font-size: 12px;
+-            margin-top: 8px;
+-        }
++        .approval-btn:hover { background: rgba(255,255,255,0.15); color: #eee; }
++        .approval-btn-approve { color: #22c55e; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.12); }
++        .approval-btn-approve:hover { background: rgba(34,197,94,0.22); }
++        .approval-btn-deny { color: #ef4444; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
++        .approval-btn-deny:hover { background: rgba(239,68,68,0.22); }
++        .approval-hint { color: #888; font-size: 11px; }
++        .approval-done { color: #888; font-size: 12px; }
+ 
+         /* ===== Sidebar layout (v2) ===== */
+         body { overflow: hidden; }
+@@ -2836,6 +2842,15 @@
+                         <span class="stat-label">Exec 工具</span>
+                         <span class="stat-value" id="execEnabled">-</span>
+                     </div>
++                    <div style="margin-top:14px;border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;">
++                        <label for="workspacePath" style="display:block;color:#888;font-size:13px;margin-bottom:6px;">工作路径 (agent.workspace)</label>
++                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
++                            <input id="workspacePath" type="text" placeholder="留空表示使用默认工作路径" style="flex:1;min-width:220px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;font-size:13px;" />
++                            <button class="btn" style="padding:8px 14px;font-size:12px;margin-top:0;" onclick="saveWorkspaceConfig()">💾 保存</button>
++                            <button class="btn btn-secondary" style="padding:8px 14px;font-size:12px;margin-top:0;" onclick="loadWorkspaceConfig()">↺ 重载</button>
++                        </div>
++                        <div id="workspaceMsg" style="color:#888;font-size:12px;margin-top:6px;"></div>
++                    </div>
+                 </div>
+             </div>
+         
+@@ -3648,7 +3663,7 @@
+                 if (key) cfg.agent.apiKey = key;
+                 if (fam) cfg.agent.providerFamily = fam;
+                 const resp = await fetch(API_BASE + '/api/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(cfg)
+                 });
+@@ -3713,7 +3728,15 @@
+                     const name = el.getAttribute('data-im');
+                     const field = el.getAttribute('data-field');
+                     if (!channels[name]) channels[name] = [{}];
+-                    channels[name][0][field] = el.type === 'checkbox' ? el.checked : el.value;
++                    let value = el.type === 'checkbox' ? el.checked : el.value;
++                    // Numeric fields (e.g. webhook.listen_port: u16) must be sent as
++                    // numbers; an empty string causes a 422 deserialize error.
++                    const def = (IM_FIELDS[name] || []).find(f => f[0] === field);
++                    if (def && def[2] === 'number') {
++                        value = value === '' ? 0 : Number(value);
++                        if (!Number.isFinite(value)) value = 0;
++                    }
++                    channels[name][0][field] = value;
+                 });
+                 // Preserve extra instances beyond the first (multi-alias setups).
+                 for (const name of Object.keys(channels)) {
+@@ -3722,7 +3745,7 @@
+                 }
+                 cfg.channels = channels;
+                 const resp = await fetch(API_BASE + '/api/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(cfg)
+                 });
+@@ -3742,6 +3765,7 @@
+                 loadProviderConfig();
+             }
+             if (id === 'imchannels') loadImConfig();
++            if (id === 'gateway') loadWorkspaceConfig();
+         };
+ 
+ 
+@@ -3822,10 +3846,55 @@
+             return response.json();
+         }
+         
++        function setWorkspaceMsg(text, ok) {
++            const el = document.getElementById('workspaceMsg');
++            if (el) { el.textContent = text; el.style.color = ok ? '#22c55e' : '#ef4444'; }
++        }
++        async function loadWorkspaceConfig() {
++            try {
++                const resp = await fetch(API_BASE + '/api/config');
++                const data = await resp.json();
++                const ws = data.agent && data.agent.workspace;
++                document.getElementById('workspacePath').value = ws || '';
++                setWorkspaceMsg('已加载当前工作路径', true);
++            } catch (e) {
++                setWorkspaceMsg('加载失败: ' + e.message, false);
++            }
++        }
++        async function saveWorkspaceConfig() {
++            try {
++                const resp = await fetch(API_BASE + '/api/config');
++                let cfg = await resp.json();
++                const value = document.getElementById('workspacePath').value.trim();
++                cfg.agent = cfg.agent || {};
++                cfg.agent.workspace = value || null;
++                const put = await fetch(API_BASE + '/api/config', {
++                    method: 'PUT',
++                    headers: { 'Content-Type': 'application/json' },
++                    body: JSON.stringify(cfg)
++                });
++                if (!put.ok) throw new Error('HTTP ' + put.status + ' ' + (await put.text()));
++                setWorkspaceMsg('已保存工作路径（重启后生效）', true);
++            } catch (e) {
++                setWorkspaceMsg('保存失败: ' + e.message, false);
++            }
++        }
++
+         async function refreshData() {
+             try {
+-                // Fetch status
+-                const status = await fetchJSON(API_BASE + '/api/status');
++                // Fetch status — this single call owns the top "状态" row.
++                let status;
++                try {
++                    status = await fetchJSON(API_BASE + '/api/status');
++                    const statusEl = document.getElementById('status');
++                    statusEl.textContent = '运行中';
++                    statusEl.className = 'stat-value status-ok';
++                } catch (e) {
++                    const statusEl = document.getElementById('status');
++                    statusEl.textContent = '错误';
++                    statusEl.className = 'stat-value status-error';
++                    throw e;
++                }
+                 document.getElementById('version').textContent = status.version;
+                 document.getElementById('uptime').textContent = formatUptime(status.uptime_seconds);
+                 document.getElementById('sessions').textContent = status.sessions;
+@@ -4052,9 +4121,9 @@
+                 drawMainChart();
+                 
+             } catch (error) {
+-                console.error('Failed to fetch data:', error);
+-                document.getElementById('status').textContent = '错误';
+-                document.getElementById('status').className = 'stat-value status-error';
++                // A UI rendering error here must NOT be reported as a system failure.
++                // The top "状态" row reflects only the /api/status result below.
++                console.error('Failed to refresh admin UI data:', error);
+             }
+         }
+         
+@@ -5609,7 +5678,7 @@
+             };
+             try {
+                 const resp = await fetch(API_BASE + '/api/safety/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(payload),
+                 });
+@@ -6433,7 +6502,7 @@
+ 
+         async function toggleAlertRule(category, ruleName, enable) {
+             try {
+-                const resp = await fetch(API_BASE + '/api/alerts/rules/' + category + '/' + ruleName + '?enabled=' + enable, { method: 'PATCH' });
++                const resp = await fetch(API_BASE + '/api/alerts/rules/' + category + '/' + ruleName + '?enabled=' + enable, { method: 'PUT' });
+                 const data = await resp.json();
+                 if (data.success) {
+                     showAlertRules(); // Refresh the rules display
+@@ -7105,7 +7174,7 @@
+             
+             try {
+                 const resp = await fetch(API_BASE + '/api/summarizer/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify({ enabled, minMessages, tokenThreshold })
+                 });
+@@ -7609,7 +7678,7 @@
+                 }
+                 
+                 const resp = await fetch(API_BASE + '/api/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(configData)
+                 });
+@@ -7963,6 +8032,9 @@
+         let chatReconnectAttempts = 0;
+         const maxChatReconnectAttempts = 5;
+         let chatCurrentSession = 'main';
++        // Session key used by the most recent agent.turn; SSE events from the
++        // agent may carry this rather than the selector's session id.
++        let activeTurnSession = null;
+         // Per-session message histories (loaded from gateway)
+         const chatMessageHistories = {};
+         // Pending history request IDs
+@@ -7984,17 +8056,19 @@
+                 <div class="chat-status">
+                     <span class="status-dot" id="chatWsStatus"></span>
+                     <span id="chatWsStatusText">连接中...</span>
++                    <button class="btn btn-small" onclick="initChatWebSocket()" title="重连 WebSocket">重连</button>
+                     <select id="chatSessionSelect" class="chat-session-select" onchange="onChatSessionChange()">
+                         <option value="main">main (默认)</option>
+                     </select>
+                     <span id="chatLoadingIndicator" class="chat-loading-indicator" style="display:none;">加载中...</span>
+-                    <button class="btn btn-small" onclick="initChatWebSocket()" style="margin-left: auto; padding: 4px 8px; font-size: 11px;">重连</button>
+                 </div>
+                 <div class="chat-toolbar">
+                     <div class="chat-search-box">
+                         <input type="text" class="chat-search-input" id="chatSearchInput" placeholder="搜索消息..." oninput="onChatSearchInput()">
+                         <span class="chat-search-count" id="chatSearchCount"></span>
+                     </div>
++                </div>
++                <div class="chat-toolbar chat-toolbar-context">
+                     <div class="token-stats" id="tokenUsageDisplay" title="Token 使用量统计">
+                         <div class="token-stat">
+                             <span class="token-stat-label">输入:</span>
+@@ -8009,20 +8083,6 @@
+                             <span class="token-stat-value token-total">0</span>
+                         </div>
+                     </div>
+-                    <div class="summary-stats" id="summaryUsageDisplay" title="上下文摘要统计">
+-                        <div class="summary-stat">
+-                            <span class="summary-stat-label">摘要:</span>
+-                            <span class="summary-stat-value summary-count">0</span>
+-                        </div>
+-                        <div class="summary-stat">
+-                            <span class="summary-stat-label">消息:</span>
+-                            <span class="summary-stat-value summary-messages">0</span>
+-                        </div>
+-                        <div class="summary-stat">
+-                            <span class="summary-stat-label">压缩:</span>
+-                            <span class="summary-stat-value summary-ratio">0%</span>
+-                        </div>
+-                    </div>
+                     <button class="chat-btn-icon clear" onclick="clearChatMessages()" title="清空聊天">清空</button>
+                 </div>
+                 <div class="chat-messages" id="chatMessages">
+@@ -8060,11 +8120,12 @@
+         }
+ 
+         function initChatWebSocket() {
++            // Same-origin WebSocket: use the exact host/port that served this
++            // page, so LAN / reverse-proxy / cloud access only needs the HTTP
++            // port open. /api/ws dispatches the same JSON-RPC methods as the
++            // standalone gateway port, but works through proxies and HTTPS.
+             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+-            // Connect directly to the gateway WS port. The browser reaches the
+-            // NAS by hostname; the gateway must bind 0.0.0.0:18790 and fnOS must
+-            // expose that port. Do NOT use the HTTP launcher port here.
+-            const wsUrl = protocol + '//' + window.location.hostname + ':18790';
++            const wsUrl = protocol + '//' + window.location.host + '/api/ws';
+             
+             updateChatStatus('connecting');
+             
+@@ -8152,6 +8213,19 @@
+             if (data.error) {
+                 addChatMessage('错误: ' + data.error.message, 'error');
+             } else if (data.result) {
++                // session.cancel response: restore UI state immediately (do not rely on SSE)
++                if (data.result.cancelled !== undefined || (data.result.success && 'cancelled' in data.result)) {
++                    hideActivityIndicator();
++                    hideConfirmDialog();
++                    showChatCancelButton(false);
++                    streamMsgElementReset();
++                    addChatMessage(data.result.cancelled ? '✅ 已取消当前请求' : '当前没有正在执行的请求', 'system');
++                    return;
++                }
++                if (data.result.confirmed !== undefined) {
++                    // session.confirm_action response - card already removed by confirmAction
++                    return;
++                }
+                 const text = data.result.text || JSON.stringify(data.result, null, 2);
+                 const turnId = data.result.turn_id || null;
+                 if (text) {
+@@ -8255,24 +8329,8 @@
+                 ? '<button class="msg-copy-btn" onclick="copyMessageContent(this, \'' + escapeHtml(rawContent.replace(/'/g, "\\'").replace(/\n/g, '\\n')) + '\')" title="复制">复制</button>' 
+                 : '';
+             
+-            // Add feedback buttons for assistant messages
+-            let feedbackHtml = '';
+-            if (type === 'assistant' && turnId) {
+-                feedbackHtml = `
+-                    <div class="feedback-container" data-turn-id="${turnId}">
+-                        <span style="color: #666; font-size: 12px;">反馈:</span>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_up')" title="有帮助">👍</button>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_down')" title="没帮助">👎</button>
+-                        <button class="feedback-btn" onclick="toggleFeedbackComment(this)" title="添加评论">💬</button>
+-                        <div class="feedback-comment-container">
+-                            <textarea class="feedback-comment-input" placeholder="添加评论（可选）..." maxlength="500"></textarea>
+-                            <button class="feedback-submit-btn" onclick="submitFeedbackWithComment(this, '${turnId}')">提交反馈</button>
+-                        </div>
+-                    </div>
+-                `;
+-            }
+             
+-            msg.innerHTML = copyBtn + '<div class="msg-role">' + role + ' <span class="msg-time">' + time + '</span></div><div class="msg-content">' + displayContent + '</div>' + feedbackHtml;
++            msg.innerHTML = copyBtn + '<div class="msg-role">' + role + ' <span class="msg-time">' + time + '</span></div><div class="msg-content">' + displayContent + '</div>';
+             container.appendChild(msg);
+             container.scrollTop = container.scrollHeight;
+         }
+@@ -8297,102 +8355,6 @@
+             });
+         }
+ 
+-        /// Handle feedback button click (thumbs up/down)
+-        async function handleFeedback(btn, turnId, rating) {
+-            const sessionId = chatCurrentSession || 'main';
+-            
+-            // Update button states
+-            const container = btn.closest('.feedback-container');
+-            const buttons = container.querySelectorAll('.feedback-btn');
+-            buttons.forEach(b => {
+-                b.classList.remove('active-positive', 'active-negative');
+-            });
+-            
+-            // Set active state
+-            if (rating === 'thumbs_up') {
+-                btn.classList.add('active-positive');
+-            } else if (rating === 'thumbs_down') {
+-                btn.classList.add('active-negative');
+-            }
+-            
+-            try {
+-                const response = await fetch(API_BASE + '/api/feedback', {
+-                    method: 'POST',
+-                    headers: { 'Content-Type': 'application/json' },
+-                    body: JSON.stringify({
+-                        turn_id: turnId,
+-                        session_id: sessionId,
+-                        rating: rating
+-                    })
+-                });
+-                
+-                const data = await response.json();
+-                
+-                if (data.success) {
+-                    showToast('success', '反馈已提交');
+-                } else {
+-                    showToast('error', data.error || '提交失败');
+-                }
+-            } catch (e) {
+-                console.error('Feedback submission failed:', e);
+-                showToast('error', '提交失败');
+-            }
+-        }
+-
+-        /// Toggle feedback comment input
+-        function toggleFeedbackComment(btn) {
+-            const container = btn.closest('.feedback-container');
+-            const commentContainer = container.querySelector('.feedback-comment-container');
+-            commentContainer.classList.toggle('show');
+-        }
+-
+-        /// Submit feedback with comment
+-        async function submitFeedbackWithComment(btn, turnId) {
+-            const container = btn.closest('.feedback-container');
+-            const commentInput = container.querySelector('.feedback-comment-input');
+-            const comment = commentInput.value.trim();
+-            
+-            // Determine rating from active button
+-            let rating = 'neutral';
+-            const activePositive = container.querySelector('.feedback-btn.active-positive');
+-            const activeNegative = container.querySelector('.feedback-btn.active-negative');
+-            
+-            if (activePositive) {
+-                rating = 'thumbs_up';
+-            } else if (activeNegative) {
+-                rating = 'thumbs_down';
+-            }
+-            
+-            const sessionId = chatCurrentSession || 'main';
+-            
+-            try {
+-                const response = await fetch(API_BASE + '/api/feedback', {
+-                    method: 'POST',
+-                    headers: { 'Content-Type': 'application/json' },
+-                    body: JSON.stringify({
+-                        turn_id: turnId,
+-                        session_id: sessionId,
+-                        rating: rating,
+-                        comment: comment || null
+-                    })
+-                });
+-                
+-                const data = await response.json();
+-                
+-                if (data.success) {
+-                    showToast('success', '反馈已提交');
+-                    // Hide comment input
+-                    container.querySelector('.feedback-comment-container').classList.remove('show');
+-                    commentInput.value = '';
+-                } else {
+-                    showToast('error', data.error || '提交失败');
+-                }
+-            } catch (e) {
+-                console.error('Feedback submission failed:', e);
+-                showToast('error', '提交失败');
+-            }
+-        }
+-
+         /// Format token count with K suffix for large numbers
+         function formatTokenCount(count) {
+             if (count >= 1000000) {
+@@ -8595,11 +8557,18 @@
+                 params: { message: message, sessionKey: chatCurrentSession }
+             };
+             
++            activeTurnSession = chatCurrentSession;
+             chatWs.send(JSON.stringify(request));
+         }
+         
+         /// Cancel the ongoing agent turn
+         function cancelChatTurn() {
++            // Restore input immediately so the UI never stays stuck on 取消
++            hideActivityIndicator();
++            hideConfirmDialog();
++            showChatCancelButton(false);
++            streamMsgElementReset();
++            addChatMessage('✅ 已发送取消请求', 'system');
+             if (!chatWs || chatWs.readyState !== WebSocket.OPEN) {
+                 return;
+             }
+@@ -8613,6 +8582,12 @@
+             chatWs.send(JSON.stringify(request));
+         }
+         
++        /// Reset streaming message state
++        function streamMsgElementReset() {
++            streamingMsgElement = null;
++            streamingTextBuffer = '';
++        }
++
+         /// Show or hide the cancel button
+         function showChatCancelButton(show) {
+             const cancelBtn = document.getElementById('chatCancelBtn');
+@@ -8730,8 +8705,39 @@
+         function handleSseChatEvent(eventType, data) {
+             const eventSessionId = data.session_id;
+             
+-            // Only process if this event is for the currently viewed chat session
+-            if (eventSessionId && eventSessionId !== chatCurrentSession) {
++            // Cancellation / denial must always restore the input, even if the event
++            // arrives with a session id that differs from the current selector.
++            if (eventType === 'turn.cancelled' || eventType === 'action.denied') {
++                hideActivityIndicator();
++                hideConfirmDialog();
++                showChatCancelButton(false);
++                streamMsgElementReset();
++                addChatMessage(eventType === 'turn.cancelled' ? '[已取消]' : '🚫 操作已被拒绝（超时或用户取消）', 'system');
++                return;
++            }
++            
++            // Approval prompts must never be silently dropped by a session mismatch;
++            // a missed prompt just times out and frustrates the user.
++            if (eventType === 'action.plan_confirm' && data.plan_id && data.tools) {
++                showConfirmDialog(data.plan_id, data.tools, data.session_id);
++                return;
++            }
++            
++            // Global stats are cumulative across all sessions — process them before
++            // the current-session filter, otherwise events from other sessions are dropped.
++            if (eventType === 'turn.usage' && eventSessionId) {
++                updateTokenUsage(eventSessionId, data.input_tokens, data.output_tokens, data.total_tokens);
++                return;
++            }
++            if (eventType === 'context.summarized' && eventSessionId) {
++                updateSummaryStats(eventSessionId, data.messages_summarized, data.original_tokens, data.summary_tokens, data.compression_ratio);
++                return;
++            }
++            
++            // Accept events for the currently viewed session OR the session used
++            // by the most recent turn (the two can differ when the selector is
++            // refreshed or a custom session key was used).
++            if (eventSessionId && eventSessionId !== chatCurrentSession && eventSessionId !== activeTurnSession) {
+                 return; // Ignore events for other sessions
+             }
+             
+@@ -8810,7 +8816,6 @@
+                 // Context health event - update health badge and show toast
+                 const levelEmoji = data.level_emoji || '🟢';
+                 const levelDisplay = data.level_display || data.level || 'Healthy';
+-                showToast(levelEmoji + ' 上下文健康: ' + levelDisplay + ' (' + data.health_score + '/100)', 'info');
+                 // Update the badge if visible
+                 const badge = document.getElementById('ctxHealthBadge');
+                 if (badge) {
+@@ -8832,11 +8837,9 @@
+                 updateQualityPanel(data);
+             } else if (eventType === 'agent.self_evaluation' && data.session_id) {
+                 // Self-evaluation event - show toast notification and log
+-                showToast('📊 评估: ' + (data.overall_score * 100).toFixed(0) + '%', 'info');
+             } else if (eventType === 'skill.recommended' && data.session_id && data.recommendations) {
+                 // Skill recommendation event - show toast with recommended skills
+                 const recNames = data.recommendations.map(r => r.skill_name).join(', ');
+-                showToast('💡 推荐技能: ' + recNames, 'info');
+                 // Update recommendations panel if the session matches
+                 const recsSessionSelect = document.getElementById('recsSessionSelect');
+                 if (recsSessionSelect && recsSessionSelect.value === data.session_id) {
+@@ -8978,82 +8981,52 @@
+ 
+         /// Current confirmation state
+         let currentConfirmPlanId = null;
++        let currentConfirmSession = null;
+ 
+-        /// Show action confirmation dialog - user must confirm or deny tool execution
+-        function showConfirmDialog(planId, tools) {
+-            // Remove existing dialog if any
++        /// Show inline approval card for pending tool execution (in chat messages)
++        function showConfirmDialog(planId, tools, sessionId) {
+             hideConfirmDialog();
+-
+             currentConfirmPlanId = planId;
+-
+-            // Build tools HTML
++            currentConfirmSession = sessionId || chatCurrentSession;
++            const container = document.getElementById('chatMessages');
++            if (!container) return;
+             let toolsHtml = '';
+-            tools.forEach((tool, index) => {
++            (tools || []).forEach((tool, index) => {
+                 const argsStr = JSON.stringify(tool.input || {}, null, 2);
+                 const argsPreview = argsStr.length > 300 ? argsStr.substring(0, 300) + '...' : argsStr;
+-                toolsHtml += '<div class="action-confirm-tool">';
+-                toolsHtml += '<div class="action-confirm-tool-header">';
+-                toolsHtml += '<span class="action-confirm-tool-num">' + (index + 1) + '</span>';
+-                toolsHtml += '<span class="action-confirm-tool-name">🔧 ' + escapeHtml(tool.name) + '</span>';
+-                toolsHtml += '</div>';
+-                toolsHtml += '<div class="action-confirm-tool-args"><pre>' + escapeHtml(argsPreview) + '</pre></div>';
+-                toolsHtml += '</div>';
++                toolsHtml += '<div>🔧 ' + (index + 1) + '. ' + escapeHtml(tool.name) + '</div><pre>' + escapeHtml(argsPreview) + '</pre>';
+             });
+-
+-            const dialogHtml = `
+-                <div class="action-confirm-overlay active" id="actionConfirmOverlay">
+-                    <div class="action-confirm-dialog">
+-                        <div class="action-confirm-header">
+-                            <span class="action-confirm-icon">⏳</span>
+-                            <div>
+-                                <div class="action-confirm-title">确认执行计划</div>
+-                                <div class="action-confirm-subtitle">AI 代理请求执行以下操作，请确认</div>
+-                            </div>
+-                        </div>
+-                        <div class="action-confirm-tools">${toolsHtml}</div>
+-                        <div class="action-confirm-hint">⏱️ 如果不选择，系统将在 60 秒后自动拒绝</div>
+-                        <div class="action-confirm-actions">
+-                            <button class="action-confirm-btn action-confirm-btn-deny" onclick="confirmAction('${planId}', false)">🚫 拒绝</button>
+-                            <button class="action-confirm-btn action-confirm-btn-confirm" onclick="confirmAction('${planId}', true)">✅ 允许执行</button>
+-                        </div>
+-                    </div>
+-                </div>
+-            `;
+-
+-            document.body.insertAdjacentHTML('beforeend', dialogHtml);
+-
+-            // Click on overlay background = deny
+-            const overlay = document.getElementById('actionConfirmOverlay');
+-            if (overlay) {
+-                overlay.addEventListener('click', function(e) {
+-                    if (e.target === overlay) {
+-                        confirmAction(planId, false);
+-                    }
+-                });
+-            }
+-
+-            // Escape key = deny
+-            const escHandler = function(e) {
+-                if (e.key === 'Escape') {
+-                    confirmAction(planId, false);
+-                    document.removeEventListener('keydown', escHandler);
+-                }
+-            };
+-            document.addEventListener('keydown', escHandler);
++            const cardHtml =
++                '<div class="approval-container" id="actionConfirmCard" data-plan-id="' + escapeHtml(planId) + '">' +
++                '<div class="approval-title">⏳ 请求执行审批</div>' +
++                '<div class="approval-tools">' + toolsHtml + '</div>' +
++                '<div class="approval-actions">' +
++                '<button class="approval-btn approval-btn-approve" onclick="confirmAction(\'' + planId + '\', true)">👍 赞成</button>' +
++                '<button class="approval-btn approval-btn-deny" onclick="confirmAction(\'' + planId + '\', false)">👎 反对</button>' +
++                '</div>' +
++                '<div class="approval-hint">⏱️ 60 秒内未选择将自动拒绝</div>' +
++                '</div>';
++            container.insertAdjacentHTML('beforeend', cardHtml);
++            container.scrollTop = container.scrollHeight;
+         }
+ 
+-        /// Hide the confirmation dialog
++        /// Hide the inline approval card
+         function hideConfirmDialog() {
+-            const overlay = document.getElementById('actionConfirmOverlay');
+-            if (overlay) {
+-                overlay.remove();
+-            }
++            const card = document.getElementById('actionConfirmCard');
++            if (card) card.remove();
+             currentConfirmPlanId = null;
++            currentConfirmSession = null;
+         }
+ 
+         /// Send confirmation response via WebSocket
+         function confirmAction(planId, confirmed) {
+             hideConfirmDialog();
++            // Restore input state on denial; on approval the agent continues streaming
++            if (!confirmed) {
++                hideActivityIndicator();
++                showChatCancelButton(false);
++                streamMsgElementReset();
++            }
+ 
+             if (!chatWs || chatWs.readyState !== WebSocket.OPEN) {
+                 addChatMessage('WebSocket 未连接，无法发送确认', 'error');
+@@ -9063,7 +9036,7 @@
+             const request = {
+                 id: String(chatMessageId++),
+                 method: 'session.confirm_action',
+-                params: { sessionKey: chatCurrentSession, planId: planId, confirmed: confirmed }
++                params: { sessionKey: currentConfirmSession || chatCurrentSession, planId: planId, confirmed: confirmed }
+             };
+ 
+             chatWs.send(JSON.stringify(request));
+@@ -9164,22 +9137,6 @@
+                 contentDiv.innerHTML = displayContent;
+             }
+             
+-            // Add feedback buttons for assistant messages
+-            if (type === 'assistant' && turnId) {
+-                const feedbackHtml = `
+-                    <div class="feedback-container" data-turn-id="${turnId}">
+-                        <span style="color: #666; font-size: 12px;">反馈:</span>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_up')" title="有帮助">👍</button>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_down')" title="没帮助">👎</button>
+-                        <button class="feedback-btn" onclick="toggleFeedbackComment(this)" title="添加评论">💬</button>
+-                        <div class="feedback-comment-container">
+-                            <textarea class="feedback-comment-input" placeholder="添加评论（可选）..." maxlength="500"></textarea>
+-                            <button class="feedback-submit-btn" onclick="submitFeedbackWithComment(this, '${turnId}')">提交反馈</button>
+-                        </div>
+-                    </div>
+-                `;
+-                msgElement.insertAdjacentHTML('beforeend', feedbackHtml);
+-            }
+             
+             // Add to history
+             addChatMessageToHistory(chatCurrentSession, { role: type, content: content });
+@@ -9205,9 +9162,14 @@
+                 select.appendChild(opt);
+             });
+             
+-            // Restore current if not in list
+-            if (!sessions.find(s => s.id === currentValue)) {
+-                chatCurrentSession = sessions.length > 0 ? sessions[0].id : 'main';
++            // Do NOT silently switch the active chat session here: it would make
++            // in-flight turns' SSE events look like they belong to another session.
++            if (!sessions.find(s => s.id === currentValue) && sessions.length > 0) {
++                const opt = document.createElement('option');
++                opt.value = currentValue;
++                opt.textContent = currentValue + ' (current)';
++                select.insertBefore(opt, select.firstChild);
++                opt.selected = true;
+             }
+         }
+ 
+@@ -9402,7 +9364,7 @@
+                 // Handle all event types
+                 const eventTypes = [
+                     'connected', 'turn.started', 'turn.thinking', 'turn.ended', 'turn.usage', 'turn.cancelled', 'turn.summary',
+-                    'assistant.text', 'assistant.partial', 'assistant.tool_use', 'action.plan_preview', 'tool_result',
++                    'assistant.text', 'assistant.partial', 'assistant.tool_use', 'action.plan_preview', 'action.plan_confirm', 'action.denied', 'tool_result',
+                     'session.created', 'session.ended', 'error', 'status', 'heartbeat',
+                     'context.summarized', 'context.health', 'context.urgent_advice', 'session.quality', 'agent.self_evaluation', 'skill.recommended',
+                     'agent.performance_insights', 'feedback.trend', 'skill.tracker', 'agent.alert',
+@@ -9412,7 +9374,12 @@
+                 eventTypes.forEach(type => {
+                     eventSource.addEventListener(type, function(e) {
+                         try {
+-                            const data = JSON.parse(e.data);
++                            let data = JSON.parse(e.data);
++                            // Backend serializes events as {type, data:{...}} (serde tagged enum);
++                            // unwrap the inner payload so handlers can read session_id/plan_id/etc.
++                            if (data && typeof data === 'object' && !('session_id' in data) && data.data && typeof data.data === 'object') {
++                                data = data.data;
++                            }
+                             addEvent({
+                                 type: type,
+                                 session_id: data.session_id || null,
+diff --git a/fpk/project/app/examples/admin.html b/fpk/project/app/examples/admin.html
+index f065b25..e2b64e4 100644
+--- a/fpk/project/app/examples/admin.html
++++ b/fpk/project/app/examples/admin.html
+@@ -23,22 +23,30 @@
+         }
+         header {
+             background: rgba(255,255,255,0.1);
+-            padding: 20px;
+-            border-radius: 12px;
+-            margin-bottom: 20px;
++            padding: 5px 12px;
++            border-radius: 8px;
++            margin-bottom: 10px;
+             backdrop-filter: blur(10px);
+             display: flex;
+             justify-content: space-between;
+             align-items: center;
++            gap: 10px;
+         }
+         h1 {
+-            font-size: 28px;
++            font-size: 16px;
+             color: #00d9ff;
++            margin: 0;
++            line-height: 1.25;
++        }
++        .header-actions .btn {
++            padding: 4px 9px;
++            font-size: 11px;
++            margin-top: 0;
+         }
+         .version {
+             color: #888;
+-            font-size: 14px;
+-            margin-top: 5px;
++            font-size: 11px;
++            margin-top: 2px;
+         }
+         .header-actions {
+             display: flex;
+@@ -1567,7 +1575,8 @@
+         
+         /* Chat functionality */
+         .chat-card {
+-            height: 520px;
++            height: calc(100vh - 150px);
++            min-height: 420px;
+             display: flex;
+             flex-direction: column;
+         }
+@@ -1627,25 +1636,44 @@
+             margin-left: 8px;
+         }
+         .chat-messages {
+-            flex: 1;
++            flex: 1 1 auto;
++            min-height: 0;
+             overflow-y: auto;
+             padding: 15px;
+             background: rgba(0,0,0,0.25);
+             border-radius: 8px;
+             margin-bottom: 12px;
+-            max-height: 360px;
+         }
+         .chat-toolbar {
+             display: flex;
++            flex-wrap: wrap;
+             gap: 8px;
+             margin-bottom: 10px;
+             align-items: center;
+         }
+         .chat-search-box {
+-            flex: 1;
++            flex: 1 1 220px;
++            min-width: 180px;
++            display: flex;
++            gap: 8px;
++            align-items: center;
++        }
++        /* Context stats: left-aligned under the search row, never off-screen */
++        .chat-toolbar-context {
++            width: 100%;
++            flex: 0 0 auto;
+             display: flex;
++            flex-wrap: wrap;
+             gap: 8px;
+             align-items: center;
++            justify-content: flex-start;
++            text-align: left;
++        }
++        .chat-toolbar-context .chat-btn-icon { margin-left: auto; }
++        @media (max-width: 720px) {
++            .chat-toolbar-context .chat-btn-icon { margin-left: 0; }
++            .chat-status { gap: 6px; }
++            .chat-toolbar-context { gap: 6px; }
+         }
+         .chat-search-input {
+             flex: 1;
+@@ -1983,6 +2011,10 @@
+         .chat-input-container {
+             display: flex;
+             gap: 10px;
++            margin-top: auto;
++            flex: 0 0 auto;
++            padding-top: 4px;
++            border-top: 1px solid rgba(255,255,255,0.08);
+         }
+         .chat-input-container input {
+             flex: 1;
+@@ -2154,86 +2186,60 @@
+             background: rgba(255,82,82,0.2);
+         }
+ 
+-        /* Feedback buttons for assistant messages */
+-        .feedback-container {
++        /* Inline approval card for pending tool execution (replaces feedback card) */
++        .approval-container {
+             display: flex;
+-            align-items: center;
++            flex-direction: column;
++            align-items: flex-start;
+             gap: 8px;
+-            margin-top: 12px;
+-            padding-top: 10px;
+-            border-top: 1px solid rgba(255,255,255,0.1);
+-        }
+-        .feedback-btn {
+-            background: rgba(255,255,255,0.1);
+-            border: 1px solid rgba(255,255,255,0.2);
+-            border-radius: 6px;
+-            padding: 6px 12px;
+-            font-size: 14px;
+-            cursor: pointer;
+-            transition: all 0.2s;
+-            color: #888;
+-        }
+-        .feedback-btn:hover {
+-            background: rgba(255,255,255,0.15);
+-            border-color: rgba(255,255,255,0.3);
+-            color: #eee;
++            margin: 10px 0;
++            padding: 10px 12px;
++            border: 1px solid rgba(255,170,50,0.35);
++            background: rgba(255,170,50,0.06);
++            border-radius: 8px;
+         }
+-        .feedback-btn.active-positive {
+-            background: rgba(34,197,94,0.2);
+-            border-color: rgba(34,197,94,0.4);
+-            color: #22c55e;
++        .approval-title {
++            color: #ffb74d;
++            font-size: 13px;
++            font-weight: 600;
+         }
+-        .feedback-btn.active-negative {
+-            background: rgba(239,68,68,0.2);
+-            border-color: rgba(239,68,68,0.4);
+-            color: #ef4444;
++        .approval-tools {
++            width: 100%;
++            font-size: 12px;
++            color: #ccc;
+         }
+-        .feedback-comment-container {
+-            display: none;
+-            margin-top: 8px;
++        .approval-tools pre {
++            margin: 4px 0 0;
++            padding: 6px 8px;
++            background: rgba(0,0,0,0.3);
++            border-radius: 4px;
++            max-height: 120px;
++            overflow: auto;
++            white-space: pre-wrap;
++            word-break: break-word;
+         }
+-        .feedback-comment-container.show {
+-            display: block;
++        .approval-actions {
++            display: flex;
++            gap: 8px;
++            flex-wrap: wrap;
+         }
+-        .feedback-comment-input {
+-            width: 100%;
+-            padding: 8px 12px;
+-            background: rgba(0,0,0,0.3);
++        .approval-btn {
++            background: rgba(255,255,255,0.1);
+             border: 1px solid rgba(255,255,255,0.2);
+             border-radius: 6px;
+-            color: #eee;
++            padding: 6px 12px;
+             font-size: 13px;
+-            resize: none;
+-            min-height: 60px;
+-        }
+-        .feedback-comment-input:focus {
+-            outline: none;
+-            border-color: #00d9ff;
+-        }
+-        .feedback-submit-btn {
+-            margin-top: 8px;
+-            padding: 6px 16px;
+-            background: rgba(0,217,255,0.2);
+-            border: 1px solid rgba(0,217,255,0.3);
+-            border-radius: 6px;
+-            color: #00d9ff;
+-            font-size: 12px;
+             cursor: pointer;
+             transition: all 0.2s;
++            color: #888;
+         }
+-        .feedback-submit-btn:hover {
+-            background: rgba(0,217,255,0.3);
+-        }
+-        .feedback-sent {
+-            color: #22c55e;
+-            font-size: 12px;
+-            margin-top: 8px;
+-        }
+-        .feedback-error {
+-            color: #ef4444;
+-            font-size: 12px;
+-            margin-top: 8px;
+-        }
++        .approval-btn:hover { background: rgba(255,255,255,0.15); color: #eee; }
++        .approval-btn-approve { color: #22c55e; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.12); }
++        .approval-btn-approve:hover { background: rgba(34,197,94,0.22); }
++        .approval-btn-deny { color: #ef4444; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
++        .approval-btn-deny:hover { background: rgba(239,68,68,0.22); }
++        .approval-hint { color: #888; font-size: 11px; }
++        .approval-done { color: #888; font-size: 12px; }
+ 
+         /* ===== Sidebar layout (v2) ===== */
+         body { overflow: hidden; }
+@@ -2836,6 +2842,15 @@
+                         <span class="stat-label">Exec 工具</span>
+                         <span class="stat-value" id="execEnabled">-</span>
+                     </div>
++                    <div style="margin-top:14px;border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;">
++                        <label for="workspacePath" style="display:block;color:#888;font-size:13px;margin-bottom:6px;">工作路径 (agent.workspace)</label>
++                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
++                            <input id="workspacePath" type="text" placeholder="留空表示使用默认工作路径" style="flex:1;min-width:220px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);color:#eee;padding:8px 10px;border-radius:5px;font-size:13px;" />
++                            <button class="btn" style="padding:8px 14px;font-size:12px;margin-top:0;" onclick="saveWorkspaceConfig()">💾 保存</button>
++                            <button class="btn btn-secondary" style="padding:8px 14px;font-size:12px;margin-top:0;" onclick="loadWorkspaceConfig()">↺ 重载</button>
++                        </div>
++                        <div id="workspaceMsg" style="color:#888;font-size:12px;margin-top:6px;"></div>
++                    </div>
+                 </div>
+             </div>
+         
+@@ -3648,7 +3663,7 @@
+                 if (key) cfg.agent.apiKey = key;
+                 if (fam) cfg.agent.providerFamily = fam;
+                 const resp = await fetch(API_BASE + '/api/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(cfg)
+                 });
+@@ -3713,7 +3728,15 @@
+                     const name = el.getAttribute('data-im');
+                     const field = el.getAttribute('data-field');
+                     if (!channels[name]) channels[name] = [{}];
+-                    channels[name][0][field] = el.type === 'checkbox' ? el.checked : el.value;
++                    let value = el.type === 'checkbox' ? el.checked : el.value;
++                    // Numeric fields (e.g. webhook.listen_port: u16) must be sent as
++                    // numbers; an empty string causes a 422 deserialize error.
++                    const def = (IM_FIELDS[name] || []).find(f => f[0] === field);
++                    if (def && def[2] === 'number') {
++                        value = value === '' ? 0 : Number(value);
++                        if (!Number.isFinite(value)) value = 0;
++                    }
++                    channels[name][0][field] = value;
+                 });
+                 // Preserve extra instances beyond the first (multi-alias setups).
+                 for (const name of Object.keys(channels)) {
+@@ -3722,7 +3745,7 @@
+                 }
+                 cfg.channels = channels;
+                 const resp = await fetch(API_BASE + '/api/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(cfg)
+                 });
+@@ -3742,6 +3765,7 @@
+                 loadProviderConfig();
+             }
+             if (id === 'imchannels') loadImConfig();
++            if (id === 'gateway') loadWorkspaceConfig();
+         };
+ 
+ 
+@@ -3822,10 +3846,55 @@
+             return response.json();
+         }
+         
++        function setWorkspaceMsg(text, ok) {
++            const el = document.getElementById('workspaceMsg');
++            if (el) { el.textContent = text; el.style.color = ok ? '#22c55e' : '#ef4444'; }
++        }
++        async function loadWorkspaceConfig() {
++            try {
++                const resp = await fetch(API_BASE + '/api/config');
++                const data = await resp.json();
++                const ws = data.agent && data.agent.workspace;
++                document.getElementById('workspacePath').value = ws || '';
++                setWorkspaceMsg('已加载当前工作路径', true);
++            } catch (e) {
++                setWorkspaceMsg('加载失败: ' + e.message, false);
++            }
++        }
++        async function saveWorkspaceConfig() {
++            try {
++                const resp = await fetch(API_BASE + '/api/config');
++                let cfg = await resp.json();
++                const value = document.getElementById('workspacePath').value.trim();
++                cfg.agent = cfg.agent || {};
++                cfg.agent.workspace = value || null;
++                const put = await fetch(API_BASE + '/api/config', {
++                    method: 'PUT',
++                    headers: { 'Content-Type': 'application/json' },
++                    body: JSON.stringify(cfg)
++                });
++                if (!put.ok) throw new Error('HTTP ' + put.status + ' ' + (await put.text()));
++                setWorkspaceMsg('已保存工作路径（重启后生效）', true);
++            } catch (e) {
++                setWorkspaceMsg('保存失败: ' + e.message, false);
++            }
++        }
++
+         async function refreshData() {
+             try {
+-                // Fetch status
+-                const status = await fetchJSON(API_BASE + '/api/status');
++                // Fetch status — this single call owns the top "状态" row.
++                let status;
++                try {
++                    status = await fetchJSON(API_BASE + '/api/status');
++                    const statusEl = document.getElementById('status');
++                    statusEl.textContent = '运行中';
++                    statusEl.className = 'stat-value status-ok';
++                } catch (e) {
++                    const statusEl = document.getElementById('status');
++                    statusEl.textContent = '错误';
++                    statusEl.className = 'stat-value status-error';
++                    throw e;
++                }
+                 document.getElementById('version').textContent = status.version;
+                 document.getElementById('uptime').textContent = formatUptime(status.uptime_seconds);
+                 document.getElementById('sessions').textContent = status.sessions;
+@@ -4052,9 +4121,9 @@
+                 drawMainChart();
+                 
+             } catch (error) {
+-                console.error('Failed to fetch data:', error);
+-                document.getElementById('status').textContent = '错误';
+-                document.getElementById('status').className = 'stat-value status-error';
++                // A UI rendering error here must NOT be reported as a system failure.
++                // The top "状态" row reflects only the /api/status result below.
++                console.error('Failed to refresh admin UI data:', error);
+             }
+         }
+         
+@@ -5609,7 +5678,7 @@
+             };
+             try {
+                 const resp = await fetch(API_BASE + '/api/safety/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(payload),
+                 });
+@@ -6433,7 +6502,7 @@
+ 
+         async function toggleAlertRule(category, ruleName, enable) {
+             try {
+-                const resp = await fetch(API_BASE + '/api/alerts/rules/' + category + '/' + ruleName + '?enabled=' + enable, { method: 'PATCH' });
++                const resp = await fetch(API_BASE + '/api/alerts/rules/' + category + '/' + ruleName + '?enabled=' + enable, { method: 'PUT' });
+                 const data = await resp.json();
+                 if (data.success) {
+                     showAlertRules(); // Refresh the rules display
+@@ -7105,7 +7174,7 @@
+             
+             try {
+                 const resp = await fetch(API_BASE + '/api/summarizer/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify({ enabled, minMessages, tokenThreshold })
+                 });
+@@ -7609,7 +7678,7 @@
+                 }
+                 
+                 const resp = await fetch(API_BASE + '/api/config', {
+-                    method: 'PATCH',
++                    method: 'PUT',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify(configData)
+                 });
+@@ -7963,6 +8032,9 @@
+         let chatReconnectAttempts = 0;
+         const maxChatReconnectAttempts = 5;
+         let chatCurrentSession = 'main';
++        // Session key used by the most recent agent.turn; SSE events from the
++        // agent may carry this rather than the selector's session id.
++        let activeTurnSession = null;
+         // Per-session message histories (loaded from gateway)
+         const chatMessageHistories = {};
+         // Pending history request IDs
+@@ -7984,17 +8056,19 @@
+                 <div class="chat-status">
+                     <span class="status-dot" id="chatWsStatus"></span>
+                     <span id="chatWsStatusText">连接中...</span>
++                    <button class="btn btn-small" onclick="initChatWebSocket()" title="重连 WebSocket">重连</button>
+                     <select id="chatSessionSelect" class="chat-session-select" onchange="onChatSessionChange()">
+                         <option value="main">main (默认)</option>
+                     </select>
+                     <span id="chatLoadingIndicator" class="chat-loading-indicator" style="display:none;">加载中...</span>
+-                    <button class="btn btn-small" onclick="initChatWebSocket()" style="margin-left: auto; padding: 4px 8px; font-size: 11px;">重连</button>
+                 </div>
+                 <div class="chat-toolbar">
+                     <div class="chat-search-box">
+                         <input type="text" class="chat-search-input" id="chatSearchInput" placeholder="搜索消息..." oninput="onChatSearchInput()">
+                         <span class="chat-search-count" id="chatSearchCount"></span>
+                     </div>
++                </div>
++                <div class="chat-toolbar chat-toolbar-context">
+                     <div class="token-stats" id="tokenUsageDisplay" title="Token 使用量统计">
+                         <div class="token-stat">
+                             <span class="token-stat-label">输入:</span>
+@@ -8009,20 +8083,6 @@
+                             <span class="token-stat-value token-total">0</span>
+                         </div>
+                     </div>
+-                    <div class="summary-stats" id="summaryUsageDisplay" title="上下文摘要统计">
+-                        <div class="summary-stat">
+-                            <span class="summary-stat-label">摘要:</span>
+-                            <span class="summary-stat-value summary-count">0</span>
+-                        </div>
+-                        <div class="summary-stat">
+-                            <span class="summary-stat-label">消息:</span>
+-                            <span class="summary-stat-value summary-messages">0</span>
+-                        </div>
+-                        <div class="summary-stat">
+-                            <span class="summary-stat-label">压缩:</span>
+-                            <span class="summary-stat-value summary-ratio">0%</span>
+-                        </div>
+-                    </div>
+                     <button class="chat-btn-icon clear" onclick="clearChatMessages()" title="清空聊天">清空</button>
+                 </div>
+                 <div class="chat-messages" id="chatMessages">
+@@ -8060,11 +8120,12 @@
+         }
+ 
+         function initChatWebSocket() {
++            // Same-origin WebSocket: use the exact host/port that served this
++            // page, so LAN / reverse-proxy / cloud access only needs the HTTP
++            // port open. /api/ws dispatches the same JSON-RPC methods as the
++            // standalone gateway port, but works through proxies and HTTPS.
+             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+-            // Connect directly to the gateway WS port. The browser reaches the
+-            // NAS by hostname; the gateway must bind 0.0.0.0:18790 and fnOS must
+-            // expose that port. Do NOT use the HTTP launcher port here.
+-            const wsUrl = protocol + '//' + window.location.hostname + ':18790';
++            const wsUrl = protocol + '//' + window.location.host + '/api/ws';
+             
+             updateChatStatus('connecting');
+             
+@@ -8152,6 +8213,19 @@
+             if (data.error) {
+                 addChatMessage('错误: ' + data.error.message, 'error');
+             } else if (data.result) {
++                // session.cancel response: restore UI state immediately (do not rely on SSE)
++                if (data.result.cancelled !== undefined || (data.result.success && 'cancelled' in data.result)) {
++                    hideActivityIndicator();
++                    hideConfirmDialog();
++                    showChatCancelButton(false);
++                    streamMsgElementReset();
++                    addChatMessage(data.result.cancelled ? '✅ 已取消当前请求' : '当前没有正在执行的请求', 'system');
++                    return;
++                }
++                if (data.result.confirmed !== undefined) {
++                    // session.confirm_action response - card already removed by confirmAction
++                    return;
++                }
+                 const text = data.result.text || JSON.stringify(data.result, null, 2);
+                 const turnId = data.result.turn_id || null;
+                 if (text) {
+@@ -8255,24 +8329,8 @@
+                 ? '<button class="msg-copy-btn" onclick="copyMessageContent(this, \'' + escapeHtml(rawContent.replace(/'/g, "\\'").replace(/\n/g, '\\n')) + '\')" title="复制">复制</button>' 
+                 : '';
+             
+-            // Add feedback buttons for assistant messages
+-            let feedbackHtml = '';
+-            if (type === 'assistant' && turnId) {
+-                feedbackHtml = `
+-                    <div class="feedback-container" data-turn-id="${turnId}">
+-                        <span style="color: #666; font-size: 12px;">反馈:</span>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_up')" title="有帮助">👍</button>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_down')" title="没帮助">👎</button>
+-                        <button class="feedback-btn" onclick="toggleFeedbackComment(this)" title="添加评论">💬</button>
+-                        <div class="feedback-comment-container">
+-                            <textarea class="feedback-comment-input" placeholder="添加评论（可选）..." maxlength="500"></textarea>
+-                            <button class="feedback-submit-btn" onclick="submitFeedbackWithComment(this, '${turnId}')">提交反馈</button>
+-                        </div>
+-                    </div>
+-                `;
+-            }
+             
+-            msg.innerHTML = copyBtn + '<div class="msg-role">' + role + ' <span class="msg-time">' + time + '</span></div><div class="msg-content">' + displayContent + '</div>' + feedbackHtml;
++            msg.innerHTML = copyBtn + '<div class="msg-role">' + role + ' <span class="msg-time">' + time + '</span></div><div class="msg-content">' + displayContent + '</div>';
+             container.appendChild(msg);
+             container.scrollTop = container.scrollHeight;
+         }
+@@ -8297,102 +8355,6 @@
+             });
+         }
+ 
+-        /// Handle feedback button click (thumbs up/down)
+-        async function handleFeedback(btn, turnId, rating) {
+-            const sessionId = chatCurrentSession || 'main';
+-            
+-            // Update button states
+-            const container = btn.closest('.feedback-container');
+-            const buttons = container.querySelectorAll('.feedback-btn');
+-            buttons.forEach(b => {
+-                b.classList.remove('active-positive', 'active-negative');
+-            });
+-            
+-            // Set active state
+-            if (rating === 'thumbs_up') {
+-                btn.classList.add('active-positive');
+-            } else if (rating === 'thumbs_down') {
+-                btn.classList.add('active-negative');
+-            }
+-            
+-            try {
+-                const response = await fetch(API_BASE + '/api/feedback', {
+-                    method: 'POST',
+-                    headers: { 'Content-Type': 'application/json' },
+-                    body: JSON.stringify({
+-                        turn_id: turnId,
+-                        session_id: sessionId,
+-                        rating: rating
+-                    })
+-                });
+-                
+-                const data = await response.json();
+-                
+-                if (data.success) {
+-                    showToast('success', '反馈已提交');
+-                } else {
+-                    showToast('error', data.error || '提交失败');
+-                }
+-            } catch (e) {
+-                console.error('Feedback submission failed:', e);
+-                showToast('error', '提交失败');
+-            }
+-        }
+-
+-        /// Toggle feedback comment input
+-        function toggleFeedbackComment(btn) {
+-            const container = btn.closest('.feedback-container');
+-            const commentContainer = container.querySelector('.feedback-comment-container');
+-            commentContainer.classList.toggle('show');
+-        }
+-
+-        /// Submit feedback with comment
+-        async function submitFeedbackWithComment(btn, turnId) {
+-            const container = btn.closest('.feedback-container');
+-            const commentInput = container.querySelector('.feedback-comment-input');
+-            const comment = commentInput.value.trim();
+-            
+-            // Determine rating from active button
+-            let rating = 'neutral';
+-            const activePositive = container.querySelector('.feedback-btn.active-positive');
+-            const activeNegative = container.querySelector('.feedback-btn.active-negative');
+-            
+-            if (activePositive) {
+-                rating = 'thumbs_up';
+-            } else if (activeNegative) {
+-                rating = 'thumbs_down';
+-            }
+-            
+-            const sessionId = chatCurrentSession || 'main';
+-            
+-            try {
+-                const response = await fetch(API_BASE + '/api/feedback', {
+-                    method: 'POST',
+-                    headers: { 'Content-Type': 'application/json' },
+-                    body: JSON.stringify({
+-                        turn_id: turnId,
+-                        session_id: sessionId,
+-                        rating: rating,
+-                        comment: comment || null
+-                    })
+-                });
+-                
+-                const data = await response.json();
+-                
+-                if (data.success) {
+-                    showToast('success', '反馈已提交');
+-                    // Hide comment input
+-                    container.querySelector('.feedback-comment-container').classList.remove('show');
+-                    commentInput.value = '';
+-                } else {
+-                    showToast('error', data.error || '提交失败');
+-                }
+-            } catch (e) {
+-                console.error('Feedback submission failed:', e);
+-                showToast('error', '提交失败');
+-            }
+-        }
+-
+         /// Format token count with K suffix for large numbers
+         function formatTokenCount(count) {
+             if (count >= 1000000) {
+@@ -8595,11 +8557,18 @@
+                 params: { message: message, sessionKey: chatCurrentSession }
+             };
+             
++            activeTurnSession = chatCurrentSession;
+             chatWs.send(JSON.stringify(request));
+         }
+         
+         /// Cancel the ongoing agent turn
+         function cancelChatTurn() {
++            // Restore input immediately so the UI never stays stuck on 取消
++            hideActivityIndicator();
++            hideConfirmDialog();
++            showChatCancelButton(false);
++            streamMsgElementReset();
++            addChatMessage('✅ 已发送取消请求', 'system');
+             if (!chatWs || chatWs.readyState !== WebSocket.OPEN) {
+                 return;
+             }
+@@ -8613,6 +8582,12 @@
+             chatWs.send(JSON.stringify(request));
+         }
+         
++        /// Reset streaming message state
++        function streamMsgElementReset() {
++            streamingMsgElement = null;
++            streamingTextBuffer = '';
++        }
++
+         /// Show or hide the cancel button
+         function showChatCancelButton(show) {
+             const cancelBtn = document.getElementById('chatCancelBtn');
+@@ -8730,8 +8705,39 @@
+         function handleSseChatEvent(eventType, data) {
+             const eventSessionId = data.session_id;
+             
+-            // Only process if this event is for the currently viewed chat session
+-            if (eventSessionId && eventSessionId !== chatCurrentSession) {
++            // Cancellation / denial must always restore the input, even if the event
++            // arrives with a session id that differs from the current selector.
++            if (eventType === 'turn.cancelled' || eventType === 'action.denied') {
++                hideActivityIndicator();
++                hideConfirmDialog();
++                showChatCancelButton(false);
++                streamMsgElementReset();
++                addChatMessage(eventType === 'turn.cancelled' ? '[已取消]' : '🚫 操作已被拒绝（超时或用户取消）', 'system');
++                return;
++            }
++            
++            // Approval prompts must never be silently dropped by a session mismatch;
++            // a missed prompt just times out and frustrates the user.
++            if (eventType === 'action.plan_confirm' && data.plan_id && data.tools) {
++                showConfirmDialog(data.plan_id, data.tools, data.session_id);
++                return;
++            }
++            
++            // Global stats are cumulative across all sessions — process them before
++            // the current-session filter, otherwise events from other sessions are dropped.
++            if (eventType === 'turn.usage' && eventSessionId) {
++                updateTokenUsage(eventSessionId, data.input_tokens, data.output_tokens, data.total_tokens);
++                return;
++            }
++            if (eventType === 'context.summarized' && eventSessionId) {
++                updateSummaryStats(eventSessionId, data.messages_summarized, data.original_tokens, data.summary_tokens, data.compression_ratio);
++                return;
++            }
++            
++            // Accept events for the currently viewed session OR the session used
++            // by the most recent turn (the two can differ when the selector is
++            // refreshed or a custom session key was used).
++            if (eventSessionId && eventSessionId !== chatCurrentSession && eventSessionId !== activeTurnSession) {
+                 return; // Ignore events for other sessions
+             }
+             
+@@ -8810,7 +8816,6 @@
+                 // Context health event - update health badge and show toast
+                 const levelEmoji = data.level_emoji || '🟢';
+                 const levelDisplay = data.level_display || data.level || 'Healthy';
+-                showToast(levelEmoji + ' 上下文健康: ' + levelDisplay + ' (' + data.health_score + '/100)', 'info');
+                 // Update the badge if visible
+                 const badge = document.getElementById('ctxHealthBadge');
+                 if (badge) {
+@@ -8832,11 +8837,9 @@
+                 updateQualityPanel(data);
+             } else if (eventType === 'agent.self_evaluation' && data.session_id) {
+                 // Self-evaluation event - show toast notification and log
+-                showToast('📊 评估: ' + (data.overall_score * 100).toFixed(0) + '%', 'info');
+             } else if (eventType === 'skill.recommended' && data.session_id && data.recommendations) {
+                 // Skill recommendation event - show toast with recommended skills
+                 const recNames = data.recommendations.map(r => r.skill_name).join(', ');
+-                showToast('💡 推荐技能: ' + recNames, 'info');
+                 // Update recommendations panel if the session matches
+                 const recsSessionSelect = document.getElementById('recsSessionSelect');
+                 if (recsSessionSelect && recsSessionSelect.value === data.session_id) {
+@@ -8978,82 +8981,52 @@
+ 
+         /// Current confirmation state
+         let currentConfirmPlanId = null;
++        let currentConfirmSession = null;
+ 
+-        /// Show action confirmation dialog - user must confirm or deny tool execution
+-        function showConfirmDialog(planId, tools) {
+-            // Remove existing dialog if any
++        /// Show inline approval card for pending tool execution (in chat messages)
++        function showConfirmDialog(planId, tools, sessionId) {
+             hideConfirmDialog();
+-
+             currentConfirmPlanId = planId;
+-
+-            // Build tools HTML
++            currentConfirmSession = sessionId || chatCurrentSession;
++            const container = document.getElementById('chatMessages');
++            if (!container) return;
+             let toolsHtml = '';
+-            tools.forEach((tool, index) => {
++            (tools || []).forEach((tool, index) => {
+                 const argsStr = JSON.stringify(tool.input || {}, null, 2);
+                 const argsPreview = argsStr.length > 300 ? argsStr.substring(0, 300) + '...' : argsStr;
+-                toolsHtml += '<div class="action-confirm-tool">';
+-                toolsHtml += '<div class="action-confirm-tool-header">';
+-                toolsHtml += '<span class="action-confirm-tool-num">' + (index + 1) + '</span>';
+-                toolsHtml += '<span class="action-confirm-tool-name">🔧 ' + escapeHtml(tool.name) + '</span>';
+-                toolsHtml += '</div>';
+-                toolsHtml += '<div class="action-confirm-tool-args"><pre>' + escapeHtml(argsPreview) + '</pre></div>';
+-                toolsHtml += '</div>';
++                toolsHtml += '<div>🔧 ' + (index + 1) + '. ' + escapeHtml(tool.name) + '</div><pre>' + escapeHtml(argsPreview) + '</pre>';
+             });
+-
+-            const dialogHtml = `
+-                <div class="action-confirm-overlay active" id="actionConfirmOverlay">
+-                    <div class="action-confirm-dialog">
+-                        <div class="action-confirm-header">
+-                            <span class="action-confirm-icon">⏳</span>
+-                            <div>
+-                                <div class="action-confirm-title">确认执行计划</div>
+-                                <div class="action-confirm-subtitle">AI 代理请求执行以下操作，请确认</div>
+-                            </div>
+-                        </div>
+-                        <div class="action-confirm-tools">${toolsHtml}</div>
+-                        <div class="action-confirm-hint">⏱️ 如果不选择，系统将在 60 秒后自动拒绝</div>
+-                        <div class="action-confirm-actions">
+-                            <button class="action-confirm-btn action-confirm-btn-deny" onclick="confirmAction('${planId}', false)">🚫 拒绝</button>
+-                            <button class="action-confirm-btn action-confirm-btn-confirm" onclick="confirmAction('${planId}', true)">✅ 允许执行</button>
+-                        </div>
+-                    </div>
+-                </div>
+-            `;
+-
+-            document.body.insertAdjacentHTML('beforeend', dialogHtml);
+-
+-            // Click on overlay background = deny
+-            const overlay = document.getElementById('actionConfirmOverlay');
+-            if (overlay) {
+-                overlay.addEventListener('click', function(e) {
+-                    if (e.target === overlay) {
+-                        confirmAction(planId, false);
+-                    }
+-                });
+-            }
+-
+-            // Escape key = deny
+-            const escHandler = function(e) {
+-                if (e.key === 'Escape') {
+-                    confirmAction(planId, false);
+-                    document.removeEventListener('keydown', escHandler);
+-                }
+-            };
+-            document.addEventListener('keydown', escHandler);
++            const cardHtml =
++                '<div class="approval-container" id="actionConfirmCard" data-plan-id="' + escapeHtml(planId) + '">' +
++                '<div class="approval-title">⏳ 请求执行审批</div>' +
++                '<div class="approval-tools">' + toolsHtml + '</div>' +
++                '<div class="approval-actions">' +
++                '<button class="approval-btn approval-btn-approve" onclick="confirmAction(\'' + planId + '\', true)">👍 赞成</button>' +
++                '<button class="approval-btn approval-btn-deny" onclick="confirmAction(\'' + planId + '\', false)">👎 反对</button>' +
++                '</div>' +
++                '<div class="approval-hint">⏱️ 60 秒内未选择将自动拒绝</div>' +
++                '</div>';
++            container.insertAdjacentHTML('beforeend', cardHtml);
++            container.scrollTop = container.scrollHeight;
+         }
+ 
+-        /// Hide the confirmation dialog
++        /// Hide the inline approval card
+         function hideConfirmDialog() {
+-            const overlay = document.getElementById('actionConfirmOverlay');
+-            if (overlay) {
+-                overlay.remove();
+-            }
++            const card = document.getElementById('actionConfirmCard');
++            if (card) card.remove();
+             currentConfirmPlanId = null;
++            currentConfirmSession = null;
+         }
+ 
+         /// Send confirmation response via WebSocket
+         function confirmAction(planId, confirmed) {
+             hideConfirmDialog();
++            // Restore input state on denial; on approval the agent continues streaming
++            if (!confirmed) {
++                hideActivityIndicator();
++                showChatCancelButton(false);
++                streamMsgElementReset();
++            }
+ 
+             if (!chatWs || chatWs.readyState !== WebSocket.OPEN) {
+                 addChatMessage('WebSocket 未连接，无法发送确认', 'error');
+@@ -9063,7 +9036,7 @@
+             const request = {
+                 id: String(chatMessageId++),
+                 method: 'session.confirm_action',
+-                params: { sessionKey: chatCurrentSession, planId: planId, confirmed: confirmed }
++                params: { sessionKey: currentConfirmSession || chatCurrentSession, planId: planId, confirmed: confirmed }
+             };
+ 
+             chatWs.send(JSON.stringify(request));
+@@ -9164,22 +9137,6 @@
+                 contentDiv.innerHTML = displayContent;
+             }
+             
+-            // Add feedback buttons for assistant messages
+-            if (type === 'assistant' && turnId) {
+-                const feedbackHtml = `
+-                    <div class="feedback-container" data-turn-id="${turnId}">
+-                        <span style="color: #666; font-size: 12px;">反馈:</span>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_up')" title="有帮助">👍</button>
+-                        <button class="feedback-btn" onclick="handleFeedback(this, '${turnId}', 'thumbs_down')" title="没帮助">👎</button>
+-                        <button class="feedback-btn" onclick="toggleFeedbackComment(this)" title="添加评论">💬</button>
+-                        <div class="feedback-comment-container">
+-                            <textarea class="feedback-comment-input" placeholder="添加评论（可选）..." maxlength="500"></textarea>
+-                            <button class="feedback-submit-btn" onclick="submitFeedbackWithComment(this, '${turnId}')">提交反馈</button>
+-                        </div>
+-                    </div>
+-                `;
+-                msgElement.insertAdjacentHTML('beforeend', feedbackHtml);
+-            }
+             
+             // Add to history
+             addChatMessageToHistory(chatCurrentSession, { role: type, content: content });
+@@ -9205,9 +9162,14 @@
+                 select.appendChild(opt);
+             });
+             
+-            // Restore current if not in list
+-            if (!sessions.find(s => s.id === currentValue)) {
+-                chatCurrentSession = sessions.length > 0 ? sessions[0].id : 'main';
++            // Do NOT silently switch the active chat session here: it would make
++            // in-flight turns' SSE events look like they belong to another session.
++            if (!sessions.find(s => s.id === currentValue) && sessions.length > 0) {
++                const opt = document.createElement('option');
++                opt.value = currentValue;
++                opt.textContent = currentValue + ' (current)';
++                select.insertBefore(opt, select.firstChild);
++                opt.selected = true;
+             }
+         }
+ 
+@@ -9402,7 +9364,7 @@
+                 // Handle all event types
+                 const eventTypes = [
+                     'connected', 'turn.started', 'turn.thinking', 'turn.ended', 'turn.usage', 'turn.cancelled', 'turn.summary',
+-                    'assistant.text', 'assistant.partial', 'assistant.tool_use', 'action.plan_preview', 'tool_result',
++                    'assistant.text', 'assistant.partial', 'assistant.tool_use', 'action.plan_preview', 'action.plan_confirm', 'action.denied', 'tool_result',
+                     'session.created', 'session.ended', 'error', 'status', 'heartbeat',
+                     'context.summarized', 'context.health', 'context.urgent_advice', 'session.quality', 'agent.self_evaluation', 'skill.recommended',
+                     'agent.performance_insights', 'feedback.trend', 'skill.tracker', 'agent.alert',
+@@ -9412,7 +9374,12 @@
+                 eventTypes.forEach(type => {
+                     eventSource.addEventListener(type, function(e) {
+                         try {
+-                            const data = JSON.parse(e.data);
++                            let data = JSON.parse(e.data);
++                            // Backend serializes events as {type, data:{...}} (serde tagged enum);
++                            // unwrap the inner payload so handlers can read session_id/plan_id/etc.
++                            if (data && typeof data === 'object' && !('session_id' in data) && data.data && typeof data.data === 'object') {
++                                data = data.data;
++                            }
+                             addEvent({
+                                 type: type,
+                                 session_id: data.session_id || null,
+diff --git a/src/agent/client.rs b/src/agent/client.rs
+index 1ce54ed..0be5bdf 100644
+--- a/src/agent/client.rs
++++ b/src/agent/client.rs
+@@ -546,7 +546,7 @@ CONVERSATION TO SUMMARIZE:
+         duration_ms: u64,
+     ) {
+         let preview = if output.len() > 200 {
+-            format!("{}...", &output[..200])
++            format!("{}...", output.chars().take(200).collect::<String>())
+         } else {
+             output
+         };
+@@ -1013,7 +1013,8 @@ CONVERSATION TO SUMMARIZE:
+                         tools: preview_tools,
+                     });
+                 }
+-                match timeout(Duration::from_secs(60), confirm_rx).await {
++                // Give the user time to read the approval card and click (was 60s, too short).
++                match timeout(Duration::from_secs(300), confirm_rx).await {
+                     Ok(Ok(true)) => true,
+                     Ok(Ok(false)) => false,
+                     _ => false,
+diff --git a/src/agent/runtime.rs b/src/agent/runtime.rs
+index b0b7453..b2a7636 100644
+--- a/src/agent/runtime.rs
++++ b/src/agent/runtime.rs
+@@ -256,7 +256,7 @@ impl AgentRuntime {
+                             offset_ms: 0,
+                             action: TurnAction::Response {
+                                 preview: if text.len() > 120 {
+-                                    format!("{}...", &text[..120])
++                                    format!("{}...", text.chars().take(120).collect::<String>())
+                                 } else {
+                                     text.clone()
+                                 },
+@@ -349,7 +349,7 @@ impl AgentRuntime {
+                             name: tool_call.name.clone(),
+                             input: tool_call.arguments.clone(),
+                             output_preview: if tool_result_str.len() > 200 {
+-                                format!("{}...", &tool_result_str[..200])
++                                format!("{}...", tool_result_str.chars().take(200).collect::<String>())
+                             } else {
+                                 tool_result_str.clone()
+                             },
+diff --git a/src/agent/turn_feedback.rs b/src/agent/turn_feedback.rs
+index 70353ac..c72e599 100644
+--- a/src/agent/turn_feedback.rs
++++ b/src/agent/turn_feedback.rs
+@@ -91,7 +91,7 @@ impl TurnFeedback {
+         let comment_text = comment.into();
+         // Truncate to 500 chars if needed
+         self.comment = if comment_text.len() > 500 {
+-            Some(format!("{}...", &comment_text[..497]))
++            Some(format!("{}...", comment_text.chars().take(497).collect::<String>()))
+         } else if comment_text.is_empty() {
+             None
+         } else {
+diff --git a/src/agent/turn_history.rs b/src/agent/turn_history.rs
+index a195526..d2cac71 100644
+--- a/src/agent/turn_history.rs
++++ b/src/agent/turn_history.rs
+@@ -82,8 +82,9 @@ impl TurnRecord {
+     /// Set the response
+     pub fn with_response(mut self, response: &str) -> Self {
+         // Truncate response preview to 500 chars
+-        self.response_preview = if response.len() > 500 {
+-            format!("{}...", &response[..500])
++        let preview: String = response.chars().take(500).collect();
++        self.response_preview = if response.chars().count() > 500 {
++            format!("{}...", preview)
+         } else {
+             response.to_string()
+         };
+@@ -327,8 +328,11 @@ impl TurnHistoryManager {
+         tools: Vec<ToolExecution>,
+     ) -> TurnRecord {
+         let mut turn = TurnRecord::new(session_id, user_message);
+-        turn.response_preview = if response.len() > 500 {
+-            format!("{}...", &response[..500])
++        // Slice by characters, not bytes: response is UTF-8 and a byte offset can
++        // land in the middle of a multibyte char (e.g. Chinese), which panics.
++        let preview: String = response.chars().take(500).collect();
++        turn.response_preview = if response.chars().count() > 500 {
++            format!("{}...", preview)
+         } else {
+             response.to_string()
+         };
+@@ -352,8 +356,12 @@ impl TurnHistoryManager {
+         token_usage: Option<TokenUsage>,
+     ) -> TurnRecord {
+         let mut turn = TurnRecord::new(session_id, user_message);
+-        turn.response_preview = if response.len() > 500 {
+-            format!("{}...", &response[..500])
++        // Slice by chars, not bytes: UTF-8 byte offset can split a multibyte
++        // character (e.g. Chinese) and panic the tokio worker.
++        let preview_len = response.chars().count();
++        let preview: String = response.chars().take(500).collect();
++        turn.response_preview = if preview_len > 500 {
++            format!("{}...", preview)
+         } else {
+             response.to_string()
+         };
+@@ -379,8 +387,9 @@ impl TurnHistoryManager {
+     ) -> TurnRecord {
+         let mut turn = TurnRecord::new(session_id, user_message);
+         turn.id = turn_id.to_string(); // Use pre-generated turn_id
+-        turn.response_preview = if response.len() > 500 {
+-            format!("{}...", &response[..500])
++        let preview: String = response.chars().take(500).collect();
++        turn.response_preview = if response.chars().count() > 500 {
++            format!("{}...", preview)
+         } else {
+             response.to_string()
+         };
+diff --git a/src/agent/turn_log.rs b/src/agent/turn_log.rs
+index efe613b..7a486cc 100644
+--- a/src/agent/turn_log.rs
++++ b/src/agent/turn_log.rs
+@@ -58,7 +58,7 @@ impl TurnAction {
+             }
+             TurnAction::Response { preview, .. } => {
+                 let preview = if preview.len() > 60 {
+-                    format!("{}...", &preview[..60])
++                    format!("{}...", preview.chars().take(60).collect::<String>())
+                 } else {
+                     preview.clone()
+                 };
+@@ -109,7 +109,7 @@ impl TurnLog {
+         let offset = self.offset_ms();
+         // Truncate output preview to 200 chars
+         let output_preview = if output.len() > 200 {
+-            format!("{}...", &output[..200])
++            format!("{}...", output.chars().take(200).collect::<String>())
+         } else {
+             output.to_string()
+         };
+@@ -131,7 +131,7 @@ impl TurnLog {
+         let offset = self.offset_ms();
+         // Truncate preview
+         let preview = if response.len() > 120 {
+-            format!("{}...", &response[..120])
++            format!("{}...", response.chars().take(120).collect::<String>())
+         } else {
+             response.to_string()
+         };
+diff --git a/src/agent/turn_summary.rs b/src/agent/turn_summary.rs
+index 6011061..ba541c6 100644
+--- a/src/agent/turn_summary.rs
++++ b/src/agent/turn_summary.rs
+@@ -88,7 +88,7 @@ impl ToolExecutionSummary {
+                 if lines > 1 {
+                     format!("{} lines", lines)
+                 } else if output.len() > 60 {
+-                    format!("{}...", &output[..57])
++                    format!("{}...", output.chars().take(57).collect::<String>())
+                 } else {
+                     output.to_string()
+                 }
+diff --git a/src/chat.rs b/src/chat.rs
+index 1adaaea..869e5ac 100644
+--- a/src/chat.rs
++++ b/src/chat.rs
+@@ -393,7 +393,7 @@ pub async fn run_chat(url: &str) -> Result<(), Box<dyn std::error::Error + Send
+                             }
+                             crate::tui::TuiGatewayEvent::ToolResult { tool, output } => {
+                                 print!("\r\033[K");
+-                                let truncated = if output.len() > 200 { format!("{}...", &output[..200]) } else { output };
++                                let truncated = if output.len() > 200 { format!("{}...", output.chars().take(200).collect::<String>()) } else { output };
+                                 println!("\n🔧 [{}] → {}", tool, truncated);
+                                 print!("[{}] > ", client.session_id());
+                                 let _ = std::io::Write::flush(&mut std::io::stdout());
+diff --git a/src/http/routes.rs b/src/http/routes.rs
+index 5e3de12..02f785b 100644
+--- a/src/http/routes.rs
++++ b/src/http/routes.rs
+@@ -29,6 +29,7 @@ use axum::{
+     Router,
+ };
+ use chrono::Utc;
++use futures_util::{SinkExt, StreamExt};
+ use http::StatusCode as HttpStatusCode;
+ use parking_lot::RwLock;
+ use serde::{Deserialize, Serialize};
+@@ -998,52 +999,68 @@ pub async fn ws_chat_handler(
+     ws.on_upgrade(move |socket| serve_chat_socket(socket, ctx))
+ }
+ 
+-async fn serve_chat_socket(mut socket: WebSocket, ctx: crate::gateway::messages::HandlerContext) {
++/// Outgoing WebSocket frame from handler tasks to the writer task.
++enum WsOut {
++    Text(String),
++    Pong(Vec<u8>),
++}
++
++async fn serve_chat_socket(socket: WebSocket, ctx: crate::gateway::messages::HandlerContext) {
+     info!("Chat WS client connected (same-origin /api/ws)");
+-    loop {
+-        match socket.recv().await {
+-            Some(Ok(WsMessage::Text(text))) => {
+-                let request: std::result::Result<Request, _> = serde_json::from_str(&text);
+-                match request {
+-                    Ok(request) => {
+-                        if let Some(response) = handle_request(&ctx, request).await {
+-                            match serde_json::to_string(&response) {
+-                                Ok(json) => {
+-                                    if socket.send(WsMessage::Text(json.into())).await.is_err() {
+-                                        break;
+-                                    }
+-                                }
+-                                Err(e) => error!("Chat WS response serialize error: {}", e),
+-                            }
+-                        }
+-                    }
+-                    Err(e) => {
+-                        match serde_json::to_string(&serde_json::json!({
++
++    // Split the socket into independent reader/writer halves. Each JSON-RPC
++    // request runs in its own task so a long-running agent.turn waiting for
++    // approval does NOT block reading the session.confirm_action reply.
++    let (mut ws_writer, mut ws_reader) = socket.split();
++    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<WsOut>();
++
++    let writer = tokio::spawn(async move {
++        while let Some(frame) = rx.recv().await {
++            let msg = match frame {
++                WsOut::Text(t) => WsMessage::Text(t.into()),
++                WsOut::Pong(d) => WsMessage::Pong(d.into()),
++            };
++            if ws_writer.send(msg).await.is_err() {
++                break;
++            }
++        }
++    });
++
++    while let Some(msg) = ws_reader.next().await {
++        match msg {
++            Ok(WsMessage::Text(text)) => {
++                let tx = tx.clone();
++                let ctx = ctx.clone();
++                tokio::spawn(async move {
++                    let parsed: std::result::Result<Request, _> = serde_json::from_str(&text);
++                    let out = match parsed {
++                        Ok(request) => match handle_request(&ctx, request).await {
++                            Some(response) => serde_json::to_string(&response)
++                                .ok()
++                                .map(WsOut::Text),
++                            None => None,
++                        },
++                        Err(e) => serde_json::to_string(&serde_json::json!({
+                             "jsonrpc": "2.0",
+                             "id": null,
+                             "error": { "code": -32700, "message": format!("Invalid JSON: {}", e) }
+-                        })) {
+-                            Ok(json) => {
+-                                let _ = socket.send(WsMessage::Text(json.into())).await;
+-                            }
+-                            Err(_) => {}
+-                        }
++                        })).ok().map(WsOut::Text),
++                    };
++                    if let Some(frame) = out {
++                        let _ = tx.send(frame);
+                     }
+-                }
+-            }
+-            Some(Ok(WsMessage::Ping(data))) => {
+-                if socket.send(WsMessage::Pong(data)).await.is_err() {
+-                    break;
+-                }
++                });
+             }
+-            Some(Ok(WsMessage::Close(_))) | None => break,
+-            Some(Ok(_)) => { /* ignore binary / pong */ }
+-            Some(Err(e)) => {
+-                error!("Chat WS error: {}", e);
+-                break;
++            Ok(WsMessage::Ping(data)) => {
++                let _ = tx.send(WsOut::Pong(data.to_vec()));
+             }
++            Ok(WsMessage::Close(_)) | Err(_) => break,
++            Ok(_) => { /* ignore binary / pong */ }
+         }
+     }
++
++    drop(tx);
++    let _ = writer.await;
+     info!("Chat WS client disconnected");
+ }
+ 
+@@ -1063,6 +1080,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
+         .route("/api/ratelimit/{client_id}", get(rate_limit_check))
+         .route("/api/config", get(config_get))
+         .route("/api/config", axum::routing::patch(config_patch))
++        .route("/api/config", axum::routing::put(config_patch))
+         .route("/api/config/reload", axum::routing::post(config_reload))
+         .route("/api/providers", get(providers_list))
+         .route("/api/models/fetch", axum::routing::post(models_fetch))
+@@ -1073,6 +1091,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
+         .route("/api/sessions/{id}/export", get(session_export))
+         .route("/api/sessions/{id}", axum::routing::delete(session_delete))
+         .route("/api/sessions/{id}", axum::routing::patch(session_rename))
++        .route("/api/sessions/{id}", axum::routing::put(session_rename))
+         .route("/api/sessions/import", post(session_import))
+         .route("/api/tools", get(tools_list))
+         // Skill management API
+@@ -1145,6 +1164,7 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
+         // User preferences API
+         .route("/api/preferences", get(preferences_get))
+         .route("/api/preferences", axum::routing::patch(preferences_update))
++        .route("/api/preferences", axum::routing::put(preferences_update))
+         // Session notes API
+         .route("/api/sessions/{session_id}/notes", get(session_notes_list))
+         .route("/api/sessions/{session_id}/notes", post(session_notes_add))
+@@ -1244,6 +1264,10 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
+             "/api/alerts/rules/{category}/{rule_name}",
+             axum::routing::patch(alerts_rules_update),
+         )
++        .route(
++            "/api/alerts/rules/{category}/{rule_name}",
++            axum::routing::put(alerts_rules_update),
++        )
+         // Session accomplishments API - track what was accomplished
+         .route(
+             "/api/sessions/{session_id}/accomplishments",
+@@ -1307,6 +1331,10 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
+             "/api/summarizer/config",
+             axum::routing::patch(summarizer_config_update),
+         )
++        .route(
++            "/api/summarizer/config",
++            axum::routing::put(summarizer_config_update),
++        )
+         .route("/api/summarizer/history", get(summarizer_history_list))
+         .route("/api/summarizer/stats", get(summarizer_stats))
+         .route(
+@@ -1339,6 +1367,10 @@ pub fn create_router(state: Arc<HttpState>, static_dir: &str) -> Router {
+             "/api/safety/config",
+             axum::routing::patch(safety_config_update),
+         )
++        .route(
++            "/api/safety/config",
++            axum::routing::put(safety_config_update),
++        )
+         // SSE event stream for real-time feedback
+         .route("/api/events", get(sse_events))
+         .fallback_service(ServeDir::new(static_dir))

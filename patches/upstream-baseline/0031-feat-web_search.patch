@@ -1,0 +1,179 @@
+From 076a0a682e78be0ffd3ba4fcdf08a326af17d3e1 Mon Sep 17 00:00:00 2001
+From: chenhongyuan <728083668@qq.com>
+Date: Mon, 21 Dec 2026 17:00:26 +0800
+Subject: [PATCH 31/31] =?UTF-8?q?feat:=20=E6=96=B0=E5=A2=9E=20web=5Fsearch?=
+ =?UTF-8?q?=20=E5=B7=A5=E5=85=B7=EF=BC=9B=E5=89=8D=E7=AB=AF=E4=B8=8D?=
+ =?UTF-8?q?=E6=98=BE=E7=A4=BA=E7=A9=BA=E6=96=87=E6=9C=AC=E7=BB=93=E6=9E=9C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ PROJECT_MEMORY.md                   |  3 ++
+ examples/admin.html                 |  6 ++--
+ fpk/project/app/examples/admin.html |  6 ++--
+ src/agent/client.rs                 |  2 +-
+ src/agent/skill_registry.rs         |  2 +-
+ src/agent/tools.rs                  | 55 +++++++++++++++++++++++++++++
+ 6 files changed, 68 insertions(+), 6 deletions(-)
+
+diff --git a/PROJECT_MEMORY.md b/PROJECT_MEMORY.md
+index 3e7e545..5027bd3 100644
+--- a/PROJECT_MEMORY.md
++++ b/PROJECT_MEMORY.md
+@@ -64,6 +64,7 @@
+ - [2026-12-21 15:09] [工作记录] 打 ARM fpk 15.3.0-27（审批分级/安全上限/去重版） — 按用户要求用最新编译的二进制（BuildID 3ddfd59e8c1d97f31dba229ba7703a3d51de5185，含审批分级/workspace 写沙箱/安全上限100/去重输出/保留 manifest 开发者链接）打 ARM fpk 测试包。沿用手动打包流程（build.sh 的 WORKSPACE 路径假设失效）：cd fpk；mkdir project/app/server，cp build-binaries/tiny_claw_aarch64_musl；sed 从 manifest.template 渲染 version=15.3.0-27/platform=arm/checksum 占位；权限归一化；cd project && HOME=/home/deepin /usr/local/bin/fnpack build；cp project/tinyclaw.fpk dist/tinyclaw_15.3.0-27_arm.fpk。产物 8.6M，sha256 cb49eaee78678c755afb9e3267539e666ff9d4dc2e26bd52fd58aeffe57eac4f。包内验证 manifest version/fpk_version=15.3.0-27、platform=arm、service_port=18801，保留用户手改 maintainer=CoFuture、maintainer_url=https://github.com/CoFuture/TinyClaw、distributor_url=https://github.com/redbrotherchen/TinyClaw；签名文件 checksums.json/developer.crt/signature.json 齐全。清理时只 checkout fpk/project/cmd 与 fpk/project/manifest，保留 manifest.template 的用户改动；工作区仅剩 memoir 投影的 PROJECT_MEMORY.md 修改。
+ - [2026-12-21 15:50] [工作记录] 工具循环上限 100 与前端原始文本去重修复并重新编译 — 用户反馈两个问题：`Max tool call iterations reached` 前端仍输出两次重复内容。源码核查：`src/agent/client.rs` 的 `send_message_with_history` 里 `let max_turns = 10`（独立于 execution_safety 的 100），10 轮工具循环就返回该字符串；已改为 100 并加注释。前端重复原因：WS result、WS notification、SSE assistant.text 三条路径都可能 addChatMessage，之前用 DOM `.msg-content.textContent` 比较原始 content 不可靠（markdown 渲染后文本不同）。修复：新增全局 `lastAssistantRenderedText` / `lastAssistantRenderedTurn` 记录**原始**文本与 turnId；`addChatMessage` 按原始 text/turnId 去重；`finalizeStreamingMessage` 在渲染完成时同步写入这两个标记。两份 admin.html 同步，node --check 通过。提交 `eae0581 fix: 工具循环上限 100 + 前端按原始文本去重助手回复` 已 SSH push（52edf0c..eae0581），远端确认。重新编译（11m13s，BuildID 99f110ba0ea125871289dc40dd342a96d8265b8a，静态校验通过，22M）。按用户此前节奏本轮未打包，等用户确认。注意：execution_safety 的 max_consecutive_turns 已是 100，但旧的持久化 execution_safety.json 可能仍覆盖为旧值，测试时可通过 /api/safety/config 更新。
+ - [2026-12-21 15:55] [工作记录] 打 ARM fpk 15.3.0-28（工具循环100+原始文本去重版） — 按用户要求打 ARM fpk 测试包 15.3.0-28：使用最新二进制（BuildID 99f110ba0ea125871289dc40dd342a96d8265b8a，含工具循环上限 100 与前端原始文本去重修复），沿用手动打包流程（build.sh 的 WORKSPACE 路径假设失效）。cd fpk；mkdir project/app/server，cp build-binaries/tiny_claw_aarch64_musl；sed 从 manifest.template 渲染 version=15.3.0-28/platform=arm/checksum 占位；权限归一化；cd project && HOME=/home/deepin /usr/local/bin/fnpack build；cp project/tinyclaw.fpk dist/tinyclaw_15.3.0-28_arm.fpk。产物 8.6M，sha256 f09bb56eb3323a4e254731c9bcdae79beb0eab171b042fedce854fedb45f93c7。包内验证 manifest version/fpk_version=15.3.0-28、platform=arm、service_port=18801，保留用户手改 maintainer=CoFuture、maintainer_url=https://github.com/CoFuture/TinyClaw、distributor_url=https://github.com/redbrotherchen/TinyClaw；签名文件 checksums.json/developer.crt/signature.json 齐全。清理时 checkout fpk/project/cmd 与 fpk/project/manifest，保留 manifest.template 的用户改动；工作区仅剩 memoir 投影的 PROJECT_MEMORY.md 修改。
++- [2026-12-21 16:19] [工作记录] 默认模型改 deepseek-flash + DeepSeek API 并推送 4ae576d — 按用户要求把 TinyClaw 默认模型改为 DeepSeek：src/config/schema.rs 的 default_model() 改为 `deepseek-flash`、default_api_base() 改为 `https://api.deepseek.com/v1`，同步更新 schema.rs 中 test_example_config_camel_case 与 test_agent_config_default 断言；README.md 配置示例、examples/config.json、fpk/project/app/config.json 的 model/apiBase 同步改为 deepseek-flash / https://api.deepseek.com/v1，并确认 tools.execEnabled=true（示例本来就是 true）。提交 `4ae576d chore: 默认模型改 deepseek-flash + DeepSeek API，示例 execEnabled 默认开启` 已 SSH push 到 origin/master，远端确认 4ae576d，工作区干净。提交前再次脱敏 dsh-memoir 投影带回来的 QQ AppID/内网 IP/gateway IP 并扫描新增行。本轮未重新编译、未打包，当前二进制仍是旧默认；下次编译/打包才会带上新默认值。
+ 
+ ## 经验教训 Lessons Learned
+ 
+@@ -89,3 +90,5 @@
+ - [2026-12-20 23:03] [备注] TinyClaw 三套通信系统关系：2 端口 + JSON-RPC 协议，Web 场景只需 HTTP — 向用户说明 TinyClaw 三套通信系统的关系（查证 src/main.rs、src/http/routes.rs、src/gateway/server.rs、src/tui/gateway_client.rs）：严格说是 2 个网络端口 + 1 种消息协议。HTTP 服务（TINYCLAW_HTTP_PORT，测试实例 18899）= 静态 admin.html + REST API（约 70 个 /api/* 端点）+ SSE 事件流 /api/events + 同源 WS /api/ws；独立 gateway WS（config.gateway.bind，默认 :18790）跑在另一个端口。同源 /api/ws 与独立 gateway WS 都调用同一个 handle_request()，分发完全相同的 JSON-RPC 2.0 方法（agent.turn / session.confirm_action / session.cancel / tools.list 等），所以 JSON-RPC 是协议层而非独立传输。用途：Web UI 场景只需 HTTP 一个端口（聊天走同源 WS、管理走 REST、事件走 SSE），gateway.bind 可保持 127.0.0.1:18790 不对外暴露；独立 gateway WS 主要服务内置 TUI（src/tui/gateway_client.rs 写死 ws://127.0.0.1:18790）和 webhook channel。结论：不是三套都要——Web 场景一套 HTTP 端口足够；若不用 TUI 理论上可砍掉 18790，但代码里 TUI/webhook 强依赖，不建议删。
+ - [2026-12-20 23:24] [备注] TinyClaw PATCH 使用面盘点（手机WebView兼容，待改造） — 用户提醒：手机端老 WebView 真正不支持的是 PATCH（PUT/GET 实测可用，来自 crush-deploy 项目记忆 b449dbbb3deb 等）。据此盘点 TinyClaw 的 PATCH 使用面：前端 examples/admin.html（与 fpk/project/app/examples/admin.html 同步）共 7 处 `method:'PATCH'`：① /api/config 保存 Provider ② /api/config 保存 IM 通道 ③ /api/config 保存工作路径 ④ /api/config 配置编辑器保存 ⑤ /api/safety/config ⑥ /api/alerts/rules/{category}/{rule}?enabled= 切换告警规则 ⑦ /api/summarizer/config。后端 src/http/routes.rs 共 6 个 PATCH 路由：/api/config(config_patch)、/api/sessions/{id}(session_rename)、/api/preferences(preferences_update)、/api/alerts/rules/{category}/{rule}(alerts_rules_update)、/api/summarizer/config(summarizer_config_update)、/api/safety/config(safety_config_update)。后端已有 PUT 路由 5 个：/api/skills/{name}、/api/sessions/{id}/skills/{skill}、/api/sessions/{id}/notes/{note}、/api/sessions/{id}/instructions、/api/sessions/{id}/profile，前端也用 PUT 调它们（手机端应正常）。已向用户建议改造方案：后端给 6 个 PATCH 路由同时注册 PUT（复用 handler，不动逻辑），前端把 7 处 PATCH 改 PUT；涉及后端路由变更需重新编译二进制+强刷浏览器。本轮仅盘点，未改代码，等用户确认是否动手。
+ - [2026-12-21 14:33] [备注] TinyClaw 审批规则：所有工具调用都审批；workspace 仅 cwd，无沙箱 — 源码核查 TinyClaw 命令审批与工作区沙箱规则：审批规则在 `src/agent/client.rs` —— 只要模型本轮返回任何 tool_calls，就 100% 弹审批卡（`ActionPlanConfirm`），没有按工具名/命令风险分级；读工具（read_file/cat/list_dir/grep/stat/find/tree）和 exec/写工具一样都需要审批。用户点赞成则执行整批工具，点反对或 300 秒超时返回 `ActionDenied`，整轮不执行。工作区 `agent.workspace` 的使用点：`ToolExecutor` 的 `current_dir` 让 exec 的 sh 在该目录启动（用户已验证 pwd 生效），以及 `/api/config` 显示；文件工具没有路径沙箱——`normalize_path()` 只展开 `~` 和 `$VAR`，随后直接 `fs::read_to_string/write` 或 `Command::new("sh")`，没有 canonicalize 前缀校验、没有 chroot/容器/只读白名单；实际读写范围等于运行进程用户在 fnOS 文件系统上的权限。已向用户建议（未动手）：1) 审批分级，只读工具自动放行，仅 exec/write/rm/mv/chmod 等高风险工具审批；2) 可选路径沙箱，用 canonicalize 限制文件工具访问 workspace 内。
++- [2026-12-21 16:55] [备注] 安装技能显示空文本：工具循环中间结果，不是后端故障 — 用 CDP 在用户本机测试页 http://172.16.130.54:18801/admin.html 复现「安装技能报错 {text:'', turn_id:...}」。结论：不是后端崩溃，而是模型把「安装技能」当成开放式任务，用 exec 连续探查环境（which tinyclaw、ls root/home、grep README/docs/PROJECT_MEMORY、查技能目录等），每次 exec 都弹审批卡；连续批准约 9 次后才给出最终答复（说明自定义技能持久化在 ~/.local/share/tiny_claw/skills.json 当前为空、系统已有 /home/deepin/.qoder-cn/skills/ 等）。用户看到的 `{\"text\":\"\",\"turn_id\":\"...\"}` 是工具循环中的中间轮次 JSON-RPC 结果——工具调用时模型无最终文本属合法，不应作为最终答案展示。建议（未动手）：前端 WS/SSE 收到 text 为空但带 turn_id 的结果时不要展示；若需要更稳，增加明确的列/装技能工具减少 exec 探索；exec 内读命令不建议自动放行（需解析 shell，风险高）。
++- [2026-12-21 16:59] [备注] 空文本显示根因与 web_search 是技能非工具 — 用户要求改前端空结果显示并提到「没有 web_search bash 工具」。CDP/源码核查：空文本根因在 admin.html handleChatMessage 的 result 分支 `const text = data.result.text || JSON.stringify(data.result, null, 2)`——当 agent 工具循环中间轮次返回 `{"text":"","turn_id":...}` 时，空字符串 falsy 触发 JSON.stringify，把整包 JSON 显示成助手回复。SSE `assistant.text && data.text` 分支本身已过滤空文本。修复方向：result 分支改为 `const text = data.result.text; if (typeof text === 'string' && text.trim()) {...} else return;` 不再 JSON.stringify 兜底（待动手）。web_search 在源码中是内置 skill（src/agent/skill_registry.rs，tools=["http_request"]，默认未启用），不是独立工具；实际工具列表只有 http_request，没有名为 web_search 的工具，也没有 bash 工具（shell 执行工具名是 exec）。可按用户意图选择：给 web_search skill 增加别名工具/直接注册 web_search=http_request 包装，或仅说明 web_search 是技能非工具。
+diff --git a/examples/admin.html b/examples/admin.html
+index 0671740..2890b19 100644
+--- a/examples/admin.html
++++ b/examples/admin.html
+@@ -8226,9 +8226,11 @@
+                     // session.confirm_action response - card already removed by confirmAction
+                     return;
+                 }
+-                const text = data.result.text || JSON.stringify(data.result, null, 2);
++                // An empty assistant text is a normal intermediate result while
++                // the agent is still calling tools; never render it as a reply.
++                const text = data.result.text;
+                 const turnId = data.result.turn_id || null;
+-                if (text) {
++                if (typeof text === 'string' && text.trim()) {
+                     // Cache in session history
+                     addChatMessageToHistory(chatCurrentSession, { role: 'assistant', content: text });
+                     addChatMessage(text, 'assistant', turnId);
+diff --git a/fpk/project/app/examples/admin.html b/fpk/project/app/examples/admin.html
+index 0671740..2890b19 100644
+--- a/fpk/project/app/examples/admin.html
++++ b/fpk/project/app/examples/admin.html
+@@ -8226,9 +8226,11 @@
+                     // session.confirm_action response - card already removed by confirmAction
+                     return;
+                 }
+-                const text = data.result.text || JSON.stringify(data.result, null, 2);
++                // An empty assistant text is a normal intermediate result while
++                // the agent is still calling tools; never render it as a reply.
++                const text = data.result.text;
+                 const turnId = data.result.turn_id || null;
+-                if (text) {
++                if (typeof text === 'string' && text.trim()) {
+                     // Cache in session history
+                     addChatMessageToHistory(chatCurrentSession, { role: 'assistant', content: text });
+                     addChatMessage(text, 'assistant', turnId);
+diff --git a/src/agent/client.rs b/src/agent/client.rs
+index e354db0..c21bfd3 100644
+--- a/src/agent/client.rs
++++ b/src/agent/client.rs
+@@ -792,7 +792,7 @@ CONVERSATION TO SUMMARIZE:
+         matches!(
+             name,
+             "read_file" | "list_dir" | "glob" | "grep" | "stat_file" | "find" | "tail"
+-                | "cat" | "tree" | "which" | "env" | "diff" | "hash" | "wc"
++                | "cat" | "tree" | "which" | "env" | "diff" | "hash" | "wc" | "web_search"
+         )
+     }
+ 
+diff --git a/src/agent/skill_registry.rs b/src/agent/skill_registry.rs
+index 9828019..ba7c42b 100644
+--- a/src/agent/skill_registry.rs
++++ b/src/agent/skill_registry.rs
+@@ -318,7 +318,7 @@ Available tools:
+ 
+ Always inform the user before making requests that modify data."#,
+         )
+-        .with_tools(["http_request"])
++        .with_tools(["web_search"])
+         .with_tag("web")
+         .with_tag("http")
+         .with_default_enabled(false));
+diff --git a/src/agent/tools.rs b/src/agent/tools.rs
+index 1ca7259..4cc12ff 100644
+--- a/src/agent/tools.rs
++++ b/src/agent/tools.rs
+@@ -163,6 +163,23 @@ impl ToolExecutor {
+             },
+         );
+ 
++        // Register web_search tool (web search via DuckDuckGo HTML endpoint)
++        tools.insert(
++            "web_search".to_string(),
++            Tool {
++                name: "web_search".to_string(),
++                description: "Search the web for a query and return result text".to_string(),
++                input_schema: serde_json::json!({
++                    "type": "object",
++                    "properties": {
++                        "query": { "type": "string", "description": "Search query" },
++                        "limit": { "type": "number", "description": "Max result chars (default 4000)" }
++                    },
++                    "required": ["query"]
++                }),
++            },
++        );
++
+         // Register glob tool
+         tools.insert(
+             "glob".to_string(),
+@@ -662,6 +679,7 @@ impl ToolExecutor {
+             "write_file" => self.execute_write_file(input).await,
+             "list_dir" => self.execute_list_dir(input).await,
+             "http_request" => self.execute_http_request(input).await,
++            "web_search" => self.execute_web_search(input).await,
+             "glob" => self.execute_glob(input).await,
+             "grep" => self.execute_grep(input).await,
+             "sed_file" => self.execute_sed_file(input).await,
+@@ -1149,6 +1167,43 @@ impl ToolExecutor {
+     }
+ 
+     /// Execute the http_request tool
++    async fn execute_web_search(&self, input: serde_json::Value) -> ToolResult {
++        let query = input.get("query").and_then(|v| v.as_str()).unwrap_or("").trim();
++        if query.is_empty() {
++            return ToolResult { success: false, output: String::new(), error: Some("query is required".to_string()) };
++        }
++        let limit = input.get("limit").and_then(|v| v.as_u64()).unwrap_or(4000).min(20000) as usize;
++        let q = urlencoding::encode(query);
++        let url = format!("https://html.duckduckgo.com/html/?q={}", q);
++        info!("Web search: {}", query);
++        let client = reqwest::Client::builder()
++            .user_agent("Mozilla/5.0 (compatible; TinyClaw/1.0)")
++            .build()
++            .unwrap_or_else(|_| reqwest::Client::new());
++        match client.get(&url).send().await {
++            Ok(resp) => {
++                let status = resp.status().as_u16();
++                match resp.text().await {
++                    Ok(html) => {
++                        // crude HTML-to-text: strip tags, collapse whitespace
++                        let mut out = String::new();
++                        let mut in_tag = false;
++                        for ch in html.chars() {
++                            if ch == '<' { in_tag = true; continue; }
++                            if ch == '>' { in_tag = false; continue; }
++                            if !in_tag { out.push(ch); }
++                        }
++                        let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
++                        let out: String = out.chars().take(limit).collect();
++                        ToolResult { success: status < 400, output: out, error: if status < 400 { None } else { Some(format!("HTTP {}", status)) } }
++                    }
++                    Err(e) => ToolResult { success: false, output: String::new(), error: Some(format!("Failed to read search response: {}", e)) }
++                }
++            }
++            Err(e) => ToolResult { success: false, output: String::new(), error: Some(format!("Web search failed: {}", e)) }
++        }
++    }
++
+     async fn execute_http_request(&self, input: serde_json::Value) -> ToolResult {
+         let url = input.get("url").and_then(|v| v.as_str()).unwrap_or("");
+ 

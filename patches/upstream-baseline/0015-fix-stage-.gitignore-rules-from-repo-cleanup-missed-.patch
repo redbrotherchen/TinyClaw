@@ -1,0 +1,27 @@
+From 899c2120ffcfef99c9af083b5353450ac8aaad8d Mon Sep 17 00:00:00 2001
+From: ZeroClaw <zeroclaw@local>
+Date: Sun, 20 Dec 2026 16:08:47 +0800
+Subject: [PATCH 15/31] fix: stage .gitignore rules from repo cleanup (missed
+ in 4ae83c2)
+
+The cleanup commit removed .idea/ and tarpaulin-report.json from tracking but
+the .gitignore additions (tarpaulin-report.json, .idea/, .cleanup-trash-*/)
+were not staged, so they stayed only in the working tree. Stage them now so
+fresh clones actually ignore these artifacts.
+---
+ .gitignore | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/.gitignore b/.gitignore
+index c817d1f..a6358bc 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -16,3 +16,8 @@ fpk/project/app/server/tiny_claw
+ fpk/project/tinyclaw.fpk
+ 
+ .icon_preview_url
++
++# IDE & coverage artifacts
++tarpaulin-report.json
++.idea/
++.cleanup-trash-*/

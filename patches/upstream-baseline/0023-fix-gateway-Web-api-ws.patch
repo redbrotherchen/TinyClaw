@@ -1,0 +1,91 @@
+From e1ef2f266fcd7f5674c4ed4b79af4609985fbedd Mon Sep 17 00:00:00 2001
+From: chenhongyuan <728083668@qq.com>
+Date: Mon, 21 Dec 2026 12:06:34 +0800
+Subject: [PATCH 23/31] =?UTF-8?q?fix:=20gateway=20=E7=AB=AF=E5=8F=A3?=
+ =?UTF-8?q?=E5=A4=B1=E8=B4=A5=E4=B8=8D=E5=86=8D=E6=8B=96=E5=9E=AE=20Web=20?=
+ =?UTF-8?q?=E6=9C=8D=E5=8A=A1=EF=BC=88=E5=90=8C=E6=BA=90=20/api/ws=20?=
+ =?UTF-8?q?=E5=8F=AF=E7=8B=AC=E7=AB=8B=E5=B7=A5=E4=BD=9C=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ PROJECT_MEMORY.md |  1 +
+ src/main.rs       | 50 +++++++++++++++++++++++++++++++++--------------
+ 2 files changed, 36 insertions(+), 15 deletions(-)
+
+diff --git a/PROJECT_MEMORY.md b/PROJECT_MEMORY.md
+index 8e8d8cd..c519029 100644
+--- a/PROJECT_MEMORY.md
++++ b/PROJECT_MEMORY.md
+@@ -40,6 +40,7 @@
+ - [2026-12-21 11:39] [工作记录] 默认 gateway 端口改 18789 并推送 dbbe9bb — 按用户要求把 TinyClaw 默认 gateway 端口从 18790 改为 18789（与 README 示例一致，避开 18790 被占用）。修改 13 个文件：examples/config.json、fpk/project/app/config.json（gateway.bind 0.0.0.0:18789）；src/config/schema.rs 的 default_bind_address 与注释；CLI/TUI 默认连接地址 src/main.rs、src/tui/app.rs、src/tui/gateway_client.rs；webhook.rs default_port；admin.html 两份的 resetConfig 模板；fpk/manifest.template、fpk/project/manifest、fpk/project/TinyClaw.sc 的 service_port/src.ports/dst.ports 改为 18801,18789。提交 `dbbe9bb fix: 默认 gateway 端口从 18790 改为 18789（与 README 示例一致）` 已 SSH push 到 GitHub，git status 干净、origin/master=dbbe9bb。提交前再次脱敏 dsh-memoir 写回的 QQ AppID/内网 IP/gateway IP 并扫描新增行。注意：这是源码/配置默认值改动，当前运行中的二进制仍是旧默认；fpk manifest/配置改动要重新打包才生效。已向用户提出可重新打 15.3.0-19 测试包（不必重编译二进制），等用户确认。
+ - [2026-12-21 11:45] [工作记录] 重新打 ARM fpk 15.3.0-19（端口 18789，不重编译） — 按用户要求只重新打 ARM fpk 测试包（不重新编译）：用现有 `build-binaries/tiny_claw_aarch64_musl`（22M，含 rustls-tls），按手动 fpk 流程（fpk/build.sh 的 WORKSPACE 路径假设失效）生成 `fpk/dist/tinyclaw_15.3.0-19_arm.fpk`（8.7M），sha256 `5d3a654c31904deebc58946c9401f88e3d21dc45214f237731e2718e8384a91d`。包内 manifest 验证：version/fpk_version=15.3.0-19、platform=arm、service_port=18801,18789（已按上一轮默认端口改动），签名文件 META-INF/checksums.json、developer.crt、signature.json 齐全。打包临时改动（cmd 权限、manifest 版本、project/app/server/tiny_claw）已清理，工作区只剩 memoir 投影的 PROJECT_MEMORY.md 未提交改动。此前用户问「改 gateway 端口为什么要重新编译」——已澄清：运行端口由 config.json 的 gateway.bind 决定，配置改 18789 无需重编译；只有改代码默认值（无配置时）或 TUI/--chat 默认连接地址才需要重编译；fpk 的 manifest/TinyClaw.sc/app/config.json 是包内文件，重新打包即可带上。
+ - [2026-12-21 11:51] [工作记录] 修复 fpk gateway 端口占用并打 15.3.0-20 包 — 用户在飞牛测试 ARM fpk 15.3.0-19 时日志报 `WebSocket server error: IO error: Address in use (os error 98)`，进程随即 shutdown，生命周期误报「18801 可能被占用」。根因：main.rs 的 `tokio::select!` 把 ws_handle 结束当作整体退出信号；真正冲突的是 gateway WS 端口（18789/18790）不是 HTTP 18801。fpk lifecycle `start_tinyclaw()` 原先只用 fuser/lsof 清理 HTTP 端口（launcher_port），没清理 gateway 端口，所以旧 daemon（或占用 18790 的其他进程）导致新实例绑定失败。修复 `fpk/project/cmd/common`：读 CONFIG_FILE 里的 gateway.bind 端口，启动前清理 HTTP 端口 + 18789 + 配置端口，但显式跳过 18790（用户说 18790 被别的应用占用，不能误杀）；bash -n 通过。提交 `5e3f294 fix(fpk): 启动时清理 gateway 端口占用（18789）避免旧进程导致 Address in use` 已 SSH push（dbbe9bb..5e3f294），git status 干净。期间 git 报「不允许空的姓名」——shell HOME 被前面测试改成 `.build/testhome` 导致读不到全局身份；临时设仓库级 redbrotherchen/noreply 完成 commit，随后恢复为历史身份 chenhongyuan <728083668@qq.com>（注意 push 时若 HOME 指向 testhome，SSH key 路径会变成 testhome/.ssh，建议用绝对 HOME=/home/deepin 或显式 GIT_SSH_COMMAND）。重新打包 15.3.0-20（不重编译）：`fpk/dist/tinyclaw_15.3.0-20_arm.fpk` 8.7M，sha256 819af851b21d8437323bd7d9772da692713c556efc2d2eb64306f5da45374b29，包内 manifest service_port=18801,18789、config.json gateway.bind=0.0.0.0:18789、签名齐全。
++- [2026-12-21 12:01] [工作记录] 修复 fnOS gateway 端口自冲突：bind 127.0.0.1 + 只声明 18801，打 15.3.0-21 — 用户反馈 15.3.0-20 仍启动失败，澄清根因：不是 18801 被占，而是 gateway 自己占用 18789，fnOS 前端/后端通信时又检测一遍端口导致冲突；原来 web 页绑定 host 方式是 README 示例的 127.0.0.1:18789。修复：把 fpk 包内 `app/config.json` 与 `examples/config.json` 的 gateway.bind 从 0.0.0.0:18789 改为 127.0.0.1:18789；src/config/schema.rs 默认地址同样改 127.0.0.1:18789；manifest.template/project/manifest 的 service_port 从 `18801,18789` 改为只 `18801`；fpk/project/TinyClaw.sc 的 src/dst.ports 只保留 18801/tcp（不再把内部 gateway 端口暴露给 fnOS 端口转发/检测）。提交 `5c8465c fix(fpk): gateway 绑定 127.0.0.1:18789，manifest 只声明 Web 端口 18801`，已 push，origin/master=5c8465c，工作区干净。重新打包 15.3.0-21（不重编译）：`fpk/dist/tinyclaw_15.3.0-21_arm.fpk` 8.7M，sha256 23130b6f74404bcf2cc05f8ae82c0c27e69cd912f50d2b990207de2e2214d3dd；包内 manifest service_port=18801、config.json gateway.bind=127.0.0.1:18789、签名齐全。关键结论：Web 聊天走同源 /api/ws，gateway 端口只本机内部使用，不应在 fnOS manifest 声明为服务端口，也不应绑 0.0.0.0。
+ 
+ ## 经验教训 Lessons Learned
+ 
+diff --git a/src/main.rs b/src/main.rs
+index e8d7976..e776ef0 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -481,23 +481,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
+         }
+     }
+ 
+-    // Wait for shutdown signal
+-    let shutdown_time = tokio::select! {
+-        _ = signal::ctrl_c() => {
+-            info!("Received Ctrl+C, shutting down...");
+-            Some(Instant::now())
+-        }
+-        result = ws_handle => {
+-            if let Err(e) = result {
+-                error!("WebSocket server task failed: {}", e);
++    // Wait for shutdown signal. The standalone gateway WS is optional: on fnOS
++    // the web UI talks through the same-origin /api/ws endpoint on the HTTP port,
++    // so a gateway bind failure (e.g. port already in use) must NOT take down the
++    // whole process. Only HTTP server exit or Ctrl+C should trigger shutdown.
++    let mut ws_handle = Some(ws_handle);
++    let mut http_handle = Some(http_handle);
++    let shutdown_time = loop {
++        tokio::select! {
++            _ = signal::ctrl_c() => {
++                info!("Received Ctrl+C, shutting down...");
++                break Some(Instant::now());
+             }
+-            None
+-        }
+-        result = http_handle => {
+-            if let Err(e) = result {
+-                error!("HTTP server task failed: {}", e);
++            result = async {
++                match http_handle.as_mut() {
++                    Some(h) => h.await,
++                    None => std::future::pending().await,
++                }
++            } => {
++                if let Err(e) = result {
++                    error!("HTTP server task failed: {}", e);
++                }
++                break None;
++            }
++            result = async {
++                match ws_handle.as_mut() {
++                    Some(h) => h.await,
++                    None => std::future::pending().await,
++                }
++            } => {
++                ws_handle = None; // stop polling the finished gateway task
++                if let Err(e) = result {
++                    warn!("Gateway WebSocket server failed: {} (web UI still available via /api/ws)", e);
++                } else {
++                    warn!("Gateway WebSocket server stopped (web UI still available via /api/ws)");
++                }
++                continue;
+             }
+-            None
+         }
+     };
+ 

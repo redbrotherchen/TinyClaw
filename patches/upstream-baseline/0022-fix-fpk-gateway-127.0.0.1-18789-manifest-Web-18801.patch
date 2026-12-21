@@ -1,0 +1,116 @@
+From 5c8465c04e6ea0f8b8c62f120f4f4682a3630034 Mon Sep 17 00:00:00 2001
+From: chenhongyuan <728083668@qq.com>
+Date: Mon, 21 Dec 2026 12:00:53 +0800
+Subject: [PATCH 22/31] =?UTF-8?q?fix(fpk):=20gateway=20=E7=BB=91=E5=AE=9A?=
+ =?UTF-8?q?=20127.0.0.1:18789=EF=BC=8Cmanifest=20=E5=8F=AA=E5=A3=B0?=
+ =?UTF-8?q?=E6=98=8E=20Web=20=E7=AB=AF=E5=8F=A3=2018801?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ PROJECT_MEMORY.md           | 1 +
+ examples/config.json        | 2 +-
+ fpk/manifest.template       | 2 +-
+ fpk/project/TinyClaw.sc     | 4 ++--
+ fpk/project/app/config.json | 2 +-
+ fpk/project/manifest        | 2 +-
+ src/config/schema.rs        | 4 ++--
+ 7 files changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/PROJECT_MEMORY.md b/PROJECT_MEMORY.md
+index c9d7be4..8e8d8cd 100644
+--- a/PROJECT_MEMORY.md
++++ b/PROJECT_MEMORY.md
+@@ -39,6 +39,7 @@
+ - [2026-12-21 11:24] [工作记录] 提交 47bdc3b 并手动打 ARM fpk 15.3.0-18（不重编译） — 提交 memo 投影改动 `47bdc3b docs: 更新项目记忆（脱敏后）` 并 SSH push 到 GitHub（3b99572..47bdc3b），提交前再次把 dsh-memoir 写回的 QQ AppID/内网 IP/gateway IP 脱敏，git status 干净。随后按用户要求不重新编译，直接用已有 `build-binaries/tiny_claw_aarch64_musl`（PID 902 运行中的新二进制，22M，含 rustls-tls）打 ARM fpk 测试包。踩坑：fpk/build.sh 的 `WORKSPACE="$(cd ../.. && pwd)"` 假设仓库在 workspace 根，实际 TinyClaw 在 workspace/TinyClaw，从仓库根或 fpk/ 目录跑都报「二进制不存在 .../workspace/build-binaries/...」；workspace 根只读不能建符号链接。解决：不跑 build.sh，手动按其逻辑执行（cd fpk；mkdir project/app/server，cp 二进制为 tiny_claw 并 chmod 755；sed 渲染 manifest 版本 15.3.0-18/platform arm/checksum 占位；find chmod；cd project && HOME=/home/deepin /usr/local/bin/fnpack build）。fnpack 证书在 `/home/deepin/.config/fnpack/certificates/`（HOME=/home/deepin 时 `fnpack cert status` 显示 Developer certificate is ready；而 .dsh/fnpack-config 那份没有证书）。打包成功：产物 `fpk/dist/tinyclaw_15.3.0-18_arm.fpk` 8.7M，sha256 5aa9a6f8bc6a3e351cca53daa2071a613b2ec7496092ee3786f0db80bcb718ea；tar 验证含 app.tgz/cmd/config/ICON/manifest/wizard/META-INF(checksums.json,developer.crt,signature.json)，包内 manifest version=15.3.0-18 platform=arm service_port=18801,18790。打包时 build.sh 的 chmod 755 cmd/* 与 manifest 版本改写会弄脏工作区，打包完成后 `git checkout -- fpk/project/cmd fpk/project/manifest` 并删除临时拷入的 project/app/server/tiny_claw，最终 git status 干净，fpk 产物保留。
+ - [2026-12-21 11:39] [工作记录] 默认 gateway 端口改 18789 并推送 dbbe9bb — 按用户要求把 TinyClaw 默认 gateway 端口从 18790 改为 18789（与 README 示例一致，避开 18790 被占用）。修改 13 个文件：examples/config.json、fpk/project/app/config.json（gateway.bind 0.0.0.0:18789）；src/config/schema.rs 的 default_bind_address 与注释；CLI/TUI 默认连接地址 src/main.rs、src/tui/app.rs、src/tui/gateway_client.rs；webhook.rs default_port；admin.html 两份的 resetConfig 模板；fpk/manifest.template、fpk/project/manifest、fpk/project/TinyClaw.sc 的 service_port/src.ports/dst.ports 改为 18801,18789。提交 `dbbe9bb fix: 默认 gateway 端口从 18790 改为 18789（与 README 示例一致）` 已 SSH push 到 GitHub，git status 干净、origin/master=dbbe9bb。提交前再次脱敏 dsh-memoir 写回的 QQ AppID/内网 IP/gateway IP 并扫描新增行。注意：这是源码/配置默认值改动，当前运行中的二进制仍是旧默认；fpk manifest/配置改动要重新打包才生效。已向用户提出可重新打 15.3.0-19 测试包（不必重编译二进制），等用户确认。
+ - [2026-12-21 11:45] [工作记录] 重新打 ARM fpk 15.3.0-19（端口 18789，不重编译） — 按用户要求只重新打 ARM fpk 测试包（不重新编译）：用现有 `build-binaries/tiny_claw_aarch64_musl`（22M，含 rustls-tls），按手动 fpk 流程（fpk/build.sh 的 WORKSPACE 路径假设失效）生成 `fpk/dist/tinyclaw_15.3.0-19_arm.fpk`（8.7M），sha256 `5d3a654c31904deebc58946c9401f88e3d21dc45214f237731e2718e8384a91d`。包内 manifest 验证：version/fpk_version=15.3.0-19、platform=arm、service_port=18801,18789（已按上一轮默认端口改动），签名文件 META-INF/checksums.json、developer.crt、signature.json 齐全。打包临时改动（cmd 权限、manifest 版本、project/app/server/tiny_claw）已清理，工作区只剩 memoir 投影的 PROJECT_MEMORY.md 未提交改动。此前用户问「改 gateway 端口为什么要重新编译」——已澄清：运行端口由 config.json 的 gateway.bind 决定，配置改 18789 无需重编译；只有改代码默认值（无配置时）或 TUI/--chat 默认连接地址才需要重编译；fpk 的 manifest/TinyClaw.sc/app/config.json 是包内文件，重新打包即可带上。
++- [2026-12-21 11:51] [工作记录] 修复 fpk gateway 端口占用并打 15.3.0-20 包 — 用户在飞牛测试 ARM fpk 15.3.0-19 时日志报 `WebSocket server error: IO error: Address in use (os error 98)`，进程随即 shutdown，生命周期误报「18801 可能被占用」。根因：main.rs 的 `tokio::select!` 把 ws_handle 结束当作整体退出信号；真正冲突的是 gateway WS 端口（18789/18790）不是 HTTP 18801。fpk lifecycle `start_tinyclaw()` 原先只用 fuser/lsof 清理 HTTP 端口（launcher_port），没清理 gateway 端口，所以旧 daemon（或占用 18790 的其他进程）导致新实例绑定失败。修复 `fpk/project/cmd/common`：读 CONFIG_FILE 里的 gateway.bind 端口，启动前清理 HTTP 端口 + 18789 + 配置端口，但显式跳过 18790（用户说 18790 被别的应用占用，不能误杀）；bash -n 通过。提交 `5e3f294 fix(fpk): 启动时清理 gateway 端口占用（18789）避免旧进程导致 Address in use` 已 SSH push（dbbe9bb..5e3f294），git status 干净。期间 git 报「不允许空的姓名」——shell HOME 被前面测试改成 `.build/testhome` 导致读不到全局身份；临时设仓库级 redbrotherchen/noreply 完成 commit，随后恢复为历史身份 chenhongyuan <728083668@qq.com>（注意 push 时若 HOME 指向 testhome，SSH key 路径会变成 testhome/.ssh，建议用绝对 HOME=/home/deepin 或显式 GIT_SSH_COMMAND）。重新打包 15.3.0-20（不重编译）：`fpk/dist/tinyclaw_15.3.0-20_arm.fpk` 8.7M，sha256 819af851b21d8437323bd7d9772da692713c556efc2d2eb64306f5da45374b29，包内 manifest service_port=18801,18789、config.json gateway.bind=0.0.0.0:18789、签名齐全。
+ 
+ ## 经验教训 Lessons Learned
+ 
+diff --git a/examples/config.json b/examples/config.json
+index c9a778c..ccfb866 100644
+--- a/examples/config.json
++++ b/examples/config.json
+@@ -1,6 +1,6 @@
+ {
+   "gateway": {
+-    "bind": "0.0.0.0:18789",
++    "bind": "127.0.0.1:18789",
+     "verbose": false,
+     "dataDir": null
+   },
+diff --git a/fpk/manifest.template b/fpk/manifest.template
+index 9cba610..b828394 100644
+--- a/fpk/manifest.template
++++ b/fpk/manifest.template
+@@ -8,7 +8,7 @@ distributor     = redbrother
+ distributor_url = https://gitee.com/redbrother
+ desktop_uidir   = ui
+ desktop_applaunchname = tinyclaw.Application
+-service_port    = 18801,18789
++service_port    = 18801
+ desc            = 极简 Rust 实现的 AI 智能体运行时，自带 Web 管理界面（侧栏仪表盘 + AI 对话），支持多模型与多通道。
+ changelog       = <p>15.3.0-1</p><p>1. 首个飞牛 OS 打包测试版</p><p>2. musl 静态链接单二进制，无 glibc 依赖</p><p>3. Web 管理界面改为左侧栏导航，点击只展开单个组件</p><p>4. 修复配置 camelCase 字段（apiKey/apiBase 等）读取</p><p>5. 静态资源目录与 HTTP 端口支持运行时环境变量配置</p>
+ source          = thirdparty
+diff --git a/fpk/project/TinyClaw.sc b/fpk/project/TinyClaw.sc
+index e0ee438..eb6ff99 100644
+--- a/fpk/project/TinyClaw.sc
++++ b/fpk/project/TinyClaw.sc
+@@ -2,5 +2,5 @@
+ title="TinyClaw"
+ desc="TinyClaw AI Agent Admin UI"
+ port_forward="yes"
+-src.ports="18801/tcp,18789/tcp"
+-dst.ports="18801/tcp,18789/tcp"
++src.ports="18801/tcp"
++dst.ports="18801/tcp"
+diff --git a/fpk/project/app/config.json b/fpk/project/app/config.json
+index 5aa4822..14312c9 100644
+--- a/fpk/project/app/config.json
++++ b/fpk/project/app/config.json
+@@ -1,6 +1,6 @@
+ {
+   "gateway": {
+-    "bind": "0.0.0.0:18789",
++    "bind": "127.0.0.1:18789",
+     "verbose": false,
+     "dataDir": null
+   },
+diff --git a/fpk/project/manifest b/fpk/project/manifest
+index cf61f71..559bfc1 100644
+--- a/fpk/project/manifest
++++ b/fpk/project/manifest
+@@ -8,7 +8,7 @@ distributor     = redbrother
+ distributor_url = https://gitee.com/redbrother
+ desktop_uidir   = ui
+ desktop_applaunchname = tinyclaw.Application
+-service_port    = 18801,18789
++service_port    = 18801
+ desc            = 极简 Rust 实现的 AI 智能体运行时，自带 Web 管理界面（侧栏仪表盘 + AI 对话），支持多模型与多通道。
+ changelog       = <p>15.3.0-1</p><p>1. 首个飞牛 OS 打包测试版</p><p>2. musl 静态链接单二进制，无 glibc 依赖</p><p>3. Web 管理界面改为左侧栏导航，点击只展开单个组件</p><p>4. 修复配置 camelCase 字段（apiKey/apiBase 等）读取</p><p>5. 静态资源目录与 HTTP 端口支持运行时环境变量配置</p>
+ source          = thirdparty
+diff --git a/src/config/schema.rs b/src/config/schema.rs
+index 9fb904a..1b3c2c1 100644
+--- a/src/config/schema.rs
++++ b/src/config/schema.rs
+@@ -159,7 +159,7 @@ fn default_shutdown_timeout_secs() -> u64 {
+ /// Gateway configuration
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ pub struct GatewayConfig {
+-    /// Bind address (e.g., "0.0.0.0:18789")
++    /// Bind address (e.g., "127.0.0.1:18789")
+     #[serde(default = "default_bind_address")]
+     pub bind: String,
+ 
+@@ -183,7 +183,7 @@ impl Default for GatewayConfig {
+ }
+ 
+ fn default_bind_address() -> String {
+-    "0.0.0.0:18789".to_string()
++    "127.0.0.1:18789".to_string()
+ }
+ 
+ /// Agent configuration

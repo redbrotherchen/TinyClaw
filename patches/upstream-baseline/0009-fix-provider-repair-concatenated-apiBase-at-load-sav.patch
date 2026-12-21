@@ -1,0 +1,198 @@
+From 6fc5aabd9dc244c66789b74ef5c98d6764d8230e Mon Sep 17 00:00:00 2001
+From: ZeroClaw <zeroclaw@local>
+Date: Sun, 20 Dec 2026 14:10:03 +0800
+Subject: [PATCH 09/31] fix(provider): repair concatenated apiBase at
+ load/save, keep real endpoint
+
+The chat URL http://localhost:8000/v1http://172.16.x/v1/chat/completions came
+from a vLLM default URL pasted together with the user's real endpoint. Fix in
+depth: keep the non-local URL when two are concatenated (the localhost default
+is the wrong one), and sanitize at config load, config patch (persist) and in
+the frontend load/save/fetch paths so every consumer sees a clean base URL.
+---
+ examples/admin.html                 | 11 +++++++++--
+ fpk/project/app/examples/admin.html | 11 +++++++++--
+ fpk/project/manifest                |  6 +++---
+ src/agent/provider.rs               | 27 +++++++++++++++++++++------
+ src/config/schema.rs                | 14 +++++++++++++-
+ src/http/routes.rs                  |  8 ++++++++
+ 6 files changed, 63 insertions(+), 14 deletions(-)
+
+diff --git a/examples/admin.html b/examples/admin.html
+index 84f437c..f065b25 100644
+--- a/examples/admin.html
++++ b/examples/admin.html
+@@ -3563,8 +3563,15 @@
+         function sanitizeBaseUrl(raw) {
+             let s = (raw || '').trim();
+             if (!s) return '';
+-            const m = s.match(/^([a-z][a-z0-9+.-]*:\/\/[^]+?)(?=https?:\/\/|$)/i);
+-            if (m) s = m[1];
++            // Detect two URLs pasted together, e.g. a provider default
++            // (localhost) in front of the user's real endpoint.
++            const m = s.match(/^(https?:\/\/[^]+?)(https?:\/\/.*)$/i);
++            if (m) {
++                const first = m[1], rest = m[2];
++                const firstLocal = /localhost|127\.0\.0\.1/.test(first);
++                const restLocal = /localhost|127\.0\.0\.1/.test(rest);
++                s = (firstLocal && !restLocal) ? rest : first;
++            }
+             return s.replace(/\/+$/, '');
+         }
+         function onProvFamilyChange() {
+diff --git a/fpk/project/app/examples/admin.html b/fpk/project/app/examples/admin.html
+index 84f437c..f065b25 100644
+--- a/fpk/project/app/examples/admin.html
++++ b/fpk/project/app/examples/admin.html
+@@ -3563,8 +3563,15 @@
+         function sanitizeBaseUrl(raw) {
+             let s = (raw || '').trim();
+             if (!s) return '';
+-            const m = s.match(/^([a-z][a-z0-9+.-]*:\/\/[^]+?)(?=https?:\/\/|$)/i);
+-            if (m) s = m[1];
++            // Detect two URLs pasted together, e.g. a provider default
++            // (localhost) in front of the user's real endpoint.
++            const m = s.match(/^(https?:\/\/[^]+?)(https?:\/\/.*)$/i);
++            if (m) {
++                const first = m[1], rest = m[2];
++                const firstLocal = /localhost|127\.0\.0\.1/.test(first);
++                const restLocal = /localhost|127\.0\.0\.1/.test(rest);
++                s = (firstLocal && !restLocal) ? rest : first;
++            }
+             return s.replace(/\/+$/, '');
+         }
+         function onProvFamilyChange() {
+diff --git a/fpk/project/manifest b/fpk/project/manifest
+index cb7a18f..4067a88 100644
+--- a/fpk/project/manifest
++++ b/fpk/project/manifest
+@@ -1,5 +1,5 @@
+ appname         = tinyclaw
+-version             = 15.3.0-15
++version         = 15.3.0-15
+ display_name    = TinyClaw
+ platform        = arm
+ maintainer      = TinyClaw
+@@ -8,9 +8,9 @@ distributor     = redbrother
+ distributor_url = https://gitee.com/redbrother
+ desktop_uidir   = ui
+ desktop_applaunchname = tinyclaw.Application
+-service_port    = 18801
++service_port    = 18801,18790
+ desc            = 极简 Rust 实现的 AI 智能体运行时，自带 Web 管理界面（侧栏仪表盘 + AI 对话），支持多模型与多通道。
+ changelog       = <p>15.3.0-1</p><p>1. 首个飞牛 OS 打包测试版</p><p>2. musl 静态链接单二进制，无 glibc 依赖</p><p>3. Web 管理界面改为左侧栏导航，点击只展开单个组件</p><p>4. 修复配置 camelCase 字段（apiKey/apiBase 等）读取</p><p>5. 静态资源目录与 HTTP 端口支持运行时环境变量配置</p>
+ source          = thirdparty
+ checksum        = 00000000000000000000000000000000
+-fpk_version     = 15.3.0-14
++fpk_version     = 15.3.0-15
+diff --git a/src/agent/provider.rs b/src/agent/provider.rs
+index 5b764c1..61a8746 100644
+--- a/src/agent/provider.rs
++++ b/src/agent/provider.rs
+@@ -1209,22 +1209,31 @@ pub fn family_from_model(model: &str) -> &'static str {
+ pub fn sanitize_base_url(raw: &str) -> String {
+     let s = raw.trim();
+     // A second scheme marker after the first one means two URLs were pasted
+-    // together (e.g. "http://localhost:8000/v1http://10.0.0.5/v1"). Keep only
+-    // the first.
++    // together (e.g. "http://localhost:8000/v1http://10.0.0.5/v1").
+     let first_scheme = s.find("://").unwrap_or(s.len());
+-    let mut cut = s.len();
++    let mut second: Option<usize> = None;
+     for pattern in ["http://", "https://"] {
+         let mut from = 0;
+         while let Some(pos) = s[from..].find(pattern) {
+             let abs = from + pos;
+             if abs > first_scheme {
+-                cut = cut.min(abs);
++                second = Some(second.map_or(abs, |b: usize| b.min(abs)));
+                 break;
+             }
+             from = abs + pattern.len();
+         }
+     }
+-    s[..cut].trim_end_matches('/').to_string()
++    let Some(cut) = second else {
++        return s.trim_end_matches('/').to_string();
++    };
++    let first = &s[..cut];
++    let rest = &s[cut..];
++    // The pasted-together case usually leaves a provider default (localhost)
++    // in front of the user's real endpoint. Keep the non-local one.
++    let first_is_local = first.contains("localhost") || first.contains("127.0.0.1");
++    let rest_is_local = rest.contains("localhost") || rest.contains("127.0.0.1");
++    let picked = if first_is_local && !rest_is_local { rest } else { first };
++    picked.trim_end_matches('/').to_string()
+ }
+ 
+ /// Build a provider from an explicit family, falling back to model-id guessing.
+@@ -1282,11 +1291,17 @@ mod tests {
+         assert_eq!(family_from_model("llama3.2"), "ollama");
+     }
+ 
++    #[test]
++    fn sanitizes_user_reported_url() {
++        let raw = "http://localhost:8000/v1http://172.16.130.54:17863/v1";
++        assert_eq!(sanitize_base_url(raw), "http://172.16.130.54:17863/v1");
++    }
++
+     #[test]
+     fn sanitizes_concatenated_base_url() {
+         assert_eq!(
+             sanitize_base_url("http://localhost:8000/v1http://172.16.0.5/v1"),
+-            "http://localhost:8000/v1"
++            "http://172.16.0.5/v1"
+         );
+         assert_eq!(
+             sanitize_base_url("https://api.deepseek.com/v1https://x.example/v1"),
+diff --git a/src/config/schema.rs b/src/config/schema.rs
+index 0cca081..0e00013 100644
+--- a/src/config/schema.rs
++++ b/src/config/schema.rs
+@@ -327,7 +327,7 @@ pub fn load_config(path: &std::path::Path) -> anyhow::Result<Config> {
+     let content = std::fs::read_to_string(path)?;
+ 
+     // Detect format by file extension
+-    let config = match path.extension().and_then(|e| e.to_str()) {
++    let mut config: Config = match path.extension().and_then(|e| e.to_str()) {
+         Some("yaml") | Some("yml") => {
+             // YAML format
+             serde_yaml::from_str(&content)
+@@ -346,6 +346,18 @@ pub fn load_config(path: &std::path::Path) -> anyhow::Result<Config> {
+         }
+     };
+ 
++    // Repair a mis-pasted api_base (e.g. two URLs concatenated). Doing this at
++    // load time keeps every consumer — HTTP status, chat, model fetch — clean.
++    config.agent.api_base = crate::agent::provider::sanitize_base_url(&config.agent.api_base);
++    for m in config.models.iter_mut() {
++        if let Some(base) = m.base_url.clone() {
++            let cleaned = crate::agent::provider::sanitize_base_url(&base);
++            if !cleaned.is_empty() {
++                m.base_url = Some(cleaned);
++            }
++        }
++    }
++
+     Ok(config)
+ }
+ 
+diff --git a/src/http/routes.rs b/src/http/routes.rs
+index 0e18209..5e3de12 100644
+--- a/src/http/routes.rs
++++ b/src/http/routes.rs
+@@ -423,6 +423,14 @@ async fn config_patch(
+         if merged.agent.api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
+             merged.agent.api_key = old.agent.api_key.clone();
+         }
++        // Never persist a mis-pasted concatenated URL.
++        merged.agent.api_base = crate::agent::provider::sanitize_base_url(&merged.agent.api_base);
++        for m in merged.models.iter_mut() {
++            if let Some(base) = m.base_url.clone() {
++                let cleaned = crate::agent::provider::sanitize_base_url(&base);
++                if !cleaned.is_empty() { m.base_url = Some(cleaned); }
++            }
++        }
+         for m in merged.models.iter_mut() {
+             if m.api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true) {
+                 if let Some(old_m) = old.models.iter().find(|o| o.name == m.name) {
