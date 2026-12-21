@@ -481,23 +481,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Wait for shutdown signal
-    let shutdown_time = tokio::select! {
-        _ = signal::ctrl_c() => {
-            info!("Received Ctrl+C, shutting down...");
-            Some(Instant::now())
-        }
-        result = ws_handle => {
-            if let Err(e) = result {
-                error!("WebSocket server task failed: {}", e);
+    // Wait for shutdown signal. The standalone gateway WS is optional: on fnOS
+    // the web UI talks through the same-origin /api/ws endpoint on the HTTP port,
+    // so a gateway bind failure (e.g. port already in use) must NOT take down the
+    // whole process. Only HTTP server exit or Ctrl+C should trigger shutdown.
+    let mut ws_handle = Some(ws_handle);
+    let mut http_handle = Some(http_handle);
+    let shutdown_time = loop {
+        tokio::select! {
+            _ = signal::ctrl_c() => {
+                info!("Received Ctrl+C, shutting down...");
+                break Some(Instant::now());
             }
-            None
-        }
-        result = http_handle => {
-            if let Err(e) = result {
-                error!("HTTP server task failed: {}", e);
+            result = async {
+                match http_handle.as_mut() {
+                    Some(h) => h.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if let Err(e) = result {
+                    error!("HTTP server task failed: {}", e);
+                }
+                break None;
             }
-            None
+            result = async {
+                match ws_handle.as_mut() {
+                    Some(h) => h.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                ws_handle = None; // stop polling the finished gateway task
+                if let Err(e) = result {
+                    warn!("Gateway WebSocket server failed: {} (web UI still available via /api/ws)", e);
+                } else {
+                    warn!("Gateway WebSocket server stopped (web UI still available via /api/ws)");
+                }
+                continue;
+            }
         }
     };
 
