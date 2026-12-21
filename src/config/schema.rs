@@ -230,11 +230,11 @@ impl Default for AgentConfig {
 }
 
 fn default_model() -> String {
-    "anthropic/claude-sonnet-4-20250514".to_string()
+    "deepseek-flash".to_string()
 }
 
 fn default_api_base() -> String {
-    "https://api.anthropic.com".to_string()
+    "https://api.deepseek.com/v1".to_string()
 }
 
 /// Tools configuration
@@ -429,7 +429,7 @@ mod tests {
         let cfg: Config = serde_json::from_str(&json).unwrap();
         assert_eq!(cfg.gateway.data_dir, None);
         assert_eq!(cfg.agent.api_key.as_deref(), Some("your-api-key-here"));
-        assert_eq!(cfg.agent.api_base, "https://api.anthropic.com");
+        assert_eq!(cfg.agent.api_base, "https://api.deepseek.com/v1");
         assert!(cfg.tools.exec_enabled);
     }
 
@@ -484,7 +484,7 @@ mod tests {
     fn test_agent_config_default() {
         let config = AgentConfig::default();
         assert!(config.api_key.is_none());
-        assert_eq!(config.model, "anthropic/claude-sonnet-4-20250514");
+        assert_eq!(config.model, "deepseek-flash");
     }
 
     #[test]

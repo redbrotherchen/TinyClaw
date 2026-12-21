@@ -63,9 +63,9 @@ cargo build --release
     "verbose": false
   },
   "agent": {
-    "model": "claude-sonnet-4-20250514",
+    "model": "deepseek-flash",
     "apiKey": "your-api-key-here",
-    "apiBase": "https://api.anthropic.com"
+    "apiBase": "https://api.deepseek.com/v1"
   },
   "tools": {
     "execEnabled": true
