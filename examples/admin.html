@@ -8226,9 +8226,11 @@
                     // session.confirm_action response - card already removed by confirmAction
                     return;
                 }
-                const text = data.result.text || JSON.stringify(data.result, null, 2);
+                // An empty assistant text is a normal intermediate result while
+                // the agent is still calling tools; never render it as a reply.
+                const text = data.result.text;
                 const turnId = data.result.turn_id || null;
-                if (text) {
+                if (typeof text === 'string' && text.trim()) {
                     // Cache in session history
                     addChatMessageToHistory(chatCurrentSession, { role: 'assistant', content: text });
                     addChatMessage(text, 'assistant', turnId);

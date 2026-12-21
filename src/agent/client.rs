@@ -792,7 +792,7 @@ CONVERSATION TO SUMMARIZE:
         matches!(
             name,
             "read_file" | "list_dir" | "glob" | "grep" | "stat_file" | "find" | "tail"
-                | "cat" | "tree" | "which" | "env" | "diff" | "hash" | "wc"
+                | "cat" | "tree" | "which" | "env" | "diff" | "hash" | "wc" | "web_search"
         )
     }
 

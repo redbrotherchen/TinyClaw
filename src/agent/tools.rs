@@ -163,6 +163,23 @@ impl ToolExecutor {
             },
         );
 
+        // Register web_search tool (web search via DuckDuckGo HTML endpoint)
+        tools.insert(
+            "web_search".to_string(),
+            Tool {
+                name: "web_search".to_string(),
+                description: "Search the web for a query and return result text".to_string(),
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Search query" },
+                        "limit": { "type": "number", "description": "Max result chars (default 4000)" }
+                    },
+                    "required": ["query"]
+                }),
+            },
+        );
+
         // Register glob tool
         tools.insert(
             "glob".to_string(),
@@ -662,6 +679,7 @@ impl ToolExecutor {
             "write_file" => self.execute_write_file(input).await,
             "list_dir" => self.execute_list_dir(input).await,
             "http_request" => self.execute_http_request(input).await,
+            "web_search" => self.execute_web_search(input).await,
             "glob" => self.execute_glob(input).await,
             "grep" => self.execute_grep(input).await,
             "sed_file" => self.execute_sed_file(input).await,
@@ -1149,6 +1167,43 @@ impl ToolExecutor {
     }
 
     /// Execute the http_request tool
+    async fn execute_web_search(&self, input: serde_json::Value) -> ToolResult {
+        let query = input.get("query").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if query.is_empty() {
+            return ToolResult { success: false, output: String::new(), error: Some("query is required".to_string()) };
+        }
+        let limit = input.get("limit").and_then(|v| v.as_u64()).unwrap_or(4000).min(20000) as usize;
+        let q = urlencoding::encode(query);
+        let url = format!("https://html.duckduckgo.com/html/?q={}", q);
+        info!("Web search: {}", query);
+        let client = reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (compatible; TinyClaw/1.0)")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        match client.get(&url).send().await {
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                match resp.text().await {
+                    Ok(html) => {
+                        // crude HTML-to-text: strip tags, collapse whitespace
+                        let mut out = String::new();
+                        let mut in_tag = false;
+                        for ch in html.chars() {
+                            if ch == '<' { in_tag = true; continue; }
+                            if ch == '>' { in_tag = false; continue; }
+                            if !in_tag { out.push(ch); }
+                        }
+                        let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let out: String = out.chars().take(limit).collect();
+                        ToolResult { success: status < 400, output: out, error: if status < 400 { None } else { Some(format!("HTTP {}", status)) } }
+                    }
+                    Err(e) => ToolResult { success: false, output: String::new(), error: Some(format!("Failed to read search response: {}", e)) }
+                }
+            }
+            Err(e) => ToolResult { success: false, output: String::new(), error: Some(format!("Web search failed: {}", e)) }
+        }
+    }
+
     async fn execute_http_request(&self, input: serde_json::Value) -> ToolResult {
         let url = input.get("url").and_then(|v| v.as_str()).unwrap_or("");
 

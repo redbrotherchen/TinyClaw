@@ -318,7 +318,7 @@ Available tools:
 
 Always inform the user before making requests that modify data."#,
         )
-        .with_tools(["http_request"])
+        .with_tools(["web_search"])
         .with_tag("web")
         .with_tag("http")
         .with_default_enabled(false));
