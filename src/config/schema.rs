@@ -159,7 +159,7 @@ fn default_shutdown_timeout_secs() -> u64 {
 /// Gateway configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GatewayConfig {
-    /// Bind address (e.g., "0.0.0.0:18789")
+    /// Bind address (e.g., "127.0.0.1:18789")
     #[serde(default = "default_bind_address")]
     pub bind: String,
 
@@ -183,7 +183,7 @@ impl Default for GatewayConfig {
 }
 
 fn default_bind_address() -> String {
-    "0.0.0.0:18789".to_string()
+    "127.0.0.1:18789".to_string()
 }
 
 /// Agent configuration
