@@ -238,11 +238,17 @@ fn default_api_base() -> String {
 }
 
 /// Tools configuration
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolsConfig {
     /// Enable exec tool
     #[serde(default = "default_true", alias = "execEnabled")]
     pub exec_enabled: bool,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self { exec_enabled: default_true() }
+    }
 }
 
 fn default_true() -> bool {
@@ -395,6 +401,12 @@ pub fn serialize_config(config: &Config, format: &str) -> anyhow::Result<String>
 
 /// Get default config path
 pub fn default_config_path() -> Option<std::path::PathBuf> {
+    // Explicit override (used by the fnOS lifecycle) wins over XDG lookup.
+    if let Ok(p) = std::env::var("TINYCLAW_CONFIG") {
+        if !p.trim().is_empty() {
+            return Some(std::path::PathBuf::from(p));
+        }
+    }
     dirs::config_dir().map(|p| p.join("tiny_claw").join("config.json"))
 }
 

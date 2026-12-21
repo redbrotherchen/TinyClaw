@@ -48,6 +48,7 @@ export XDG_DATA_HOME="${APP_HOME}/.local/share"
 # Static web assets and HTTP port.
 export TINYCLAW_STATIC_DIR="${TRIM_APPDEST}/examples"
 export TINYCLAW_HTTP_PORT="${launcher_port:-18801}"
+export TINYCLAW_CONFIG="${CONFIG_FILE}"
 
 log_msg() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a "${LOG_FILE}"
@@ -121,6 +122,9 @@ ensure_runtime_config() {
         fi
     fi
     [ -f "${CONFIG_FILE}" ] || return 0
+    # Do not rewrite an existing config on every start: the WebUI persists the
+    # user's config here, and restart must only read it. Only fill the workspace
+    # field when it is missing/empty; keep all other saved values untouched.
     if command -v python3 >/dev/null 2>&1; then
         WORKSPACE_DIR="${ws}" python3 - "${CONFIG_FILE}" <<'PYEOF' 2>/dev/null || true
 import json, os, sys
@@ -129,9 +133,10 @@ try:
     with open(p, 'r', encoding='utf-8') as f:
         cfg = json.load(f)
     agent = cfg.setdefault('agent', {})
-    agent['workspace'] = os.environ['WORKSPACE_DIR']
+    if not agent.get('workspace'):
+        agent['workspace'] = os.environ['WORKSPACE_DIR']
     tools = cfg.setdefault('tools', {})
-    if 'execEnabled' not in tools:
+    if 'execEnabled' not in tools and 'exec_enabled' not in tools:
         tools['execEnabled'] = True
     with open(p, 'w', encoding='utf-8') as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
@@ -142,7 +147,6 @@ PYEOF
 }
 
 start_tinyclaw() {
-    ensure_runtime_config
     log_msg "启动 TinyClaw 服务..."
 
     local BIN="${SERVER_DIR}/tiny_claw"
@@ -185,6 +189,7 @@ start_tinyclaw() {
         export XDG_DATA_HOME="${APP_HOME}/.local/share"
         export TINYCLAW_STATIC_DIR="${TRIM_APPDEST}/examples"
         export TINYCLAW_HTTP_PORT="${PORT}"
+        export TINYCLAW_CONFIG="${CONFIG_FILE}"
 
         # Pre-create all state dirs under the data share so any permission
         # problem is visible in the log before the daemon starts.
