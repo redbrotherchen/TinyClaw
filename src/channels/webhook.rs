@@ -32,7 +32,7 @@ pub struct WebhookConfig {
 }
 
 fn default_port() -> u16 {
-    18790
+    18789
 }
 fn default_method() -> String {
     "POST".to_string()

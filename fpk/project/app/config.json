@@ -1,6 +1,6 @@
 {
   "gateway": {
-    "bind": "0.0.0.0:18790",
+    "bind": "0.0.0.0:18789",
     "verbose": false,
     "dataDir": null
   },

@@ -1934,6 +1934,6 @@ impl TuiGatewayClient {
 
 impl Default for TuiGatewayClient {
     fn default() -> Self {
-        Self::new("ws://127.0.0.1:18790")
+        Self::new("ws://127.0.0.1:18789")
     }
 }

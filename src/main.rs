@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .position(|a| a == "--url" || a == "-u")
             .and_then(|i| args.get(i + 1))
             .map(String::from)
-            .unwrap_or_else(|| "ws://127.0.0.1:18790".to_string());
+            .unwrap_or_else(|| "ws://127.0.0.1:18789".to_string());
 
         println!("🪶 TinyClaw Chat Client connecting to {}", url);
         let rt = tokio::runtime::Runtime::new()?;

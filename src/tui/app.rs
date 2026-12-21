@@ -177,7 +177,7 @@ impl TuiApp {
 
     /// Connect to the gateway
     async fn connect_to_gateway(&mut self) {
-        let url = "ws://127.0.0.1:18790".to_string();
+        let url = "ws://127.0.0.1:18789".to_string();
         info!("TUI gateway URL: {}", url);
 
         let mut client = TuiGatewayClient::new(url);
