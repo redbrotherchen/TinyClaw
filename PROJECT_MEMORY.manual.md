@@ -49,10 +49,10 @@
 
 ### 2.4 配置形态（config.json / WebUI）
 ```json
-{ "agent": { "apiBase": "http://172.16.130.54:17863/v1", "model": "cn:hy4flash", "provider": null } }
+{ "agent": { "apiBase": "https://api.example.com/v1", "model": "cn:hy4flash", "provider": null } }
 ```
 - `provider` 为 null 时走 `family_from_model` 猜测。
-- 实测用户环境：`apiBase` 干净、`provider=null`、`model=cn:hy4flash`（猜成 openai/compat family），后端 vLLM 在 `172.16.130.54:17863/v1`，`/v1/chat/completions` 与 `/v1/models` 均 HTTP 200。
+- 实测用户环境：`apiBase` 干净、`provider=null`、`model=cn:hy4flash`（猜成 openai/compat family），后端 vLLM 在 `<internal-endpoint>/v1`，`/v1/chat/completions` 与 `/v1/models` 均 HTTP 200。
 
 ---
 
@@ -67,7 +67,7 @@
 | 15.3.0-17 | `cc84346` | **真正根因**：`chat_path()` 契约修复（见下） |
 
 ### 3.1 真正根因（cc84346，v15.3.0-17）
-- 报错：`error sending request for url (https://api.openai.com/v1http://172.16.130.54:17863/v1/chat/completions)`，配置却是干净的。
+- 报错：`error sending request for url (https://api.openai.com/v1https://api.example.com/v1/chat/completions)`，配置却是干净的。
 - 根因：`CompatProvider::chat_path()` 返回 `self.chat_url()`（**完整 URL**），但 `post_json()`（provider.rs ~158 行）内部 `join_url(endpoint_base, path)` 又把 chat_path 拼到 endpoint base 上 → `https://api.openai.com/v1`（fallback base）+ `http://172.16.../v1/chat/completions`（完整 URL）粘连。聊天实际走 `chat_with_tools`（~620 行）`post_json(&self.chat_path(), ...)`；`simple_chat`（~434 行）也曾传 `chat_url()`。
 - 修复：`chat_path()` 改为返回**相对路径**（base 末尾已是 v1/v4 → `/chat/completions`；裸 host → `/v1/chat/completions`）；`chat_url()` 改为 `{base}{chat_path()}` 派生，两处不再漂移；`simple_chat` 统一用 `chat_path()`。
 - 回归测试：新增 `chat_path_is_relative_never_full_url` / `chat_url_no_double_v1_for_openai` / `build_provider_uses_configured_base_for_guessed_family`，provider 单测 **11/11 通过**。
