@@ -95,15 +95,28 @@ start_tinyclaw() {
         return 1
     fi
 
-    # Kill any stale process still holding the HTTP port (e.g. an old daemon
-    # from a previous version). Without this the new process exits immediately
-    # with "Address in use" while we wrongly report "started".
-    if command -v fuser >/dev/null 2>&1; then
-        fuser -k -n tcp "${PORT}" 2>/dev/null || true
-    elif command -v lsof >/dev/null 2>&1; then
-        local holders=$(lsof -ti tcp:"${PORT}" 2>/dev/null)
-        [ -n "${holders}" ] && kill -9 ${holders} 2>/dev/null || true
+    # Kill stale processes holding either the HTTP port or the gateway WS
+    # port (e.g. an old daemon from a previous version). Without this the new
+    # process exits immediately with "Address in use" while we wrongly report
+    # "started". The gateway port comes from config.json when available;
+    # do NOT blindly kill 18790: it may belong to another app.
+    local GW_PORT=""
+    if [ -f "${CONFIG_FILE}" ]; then
+        GW_PORT=$(sed -n 's/.*"bind"[[:space:]]*:[[:space:]]*"[^"]*:\([0-9][0-9]*\)".*/\1/p' "${CONFIG_FILE}" | head -1)
     fi
+    local stale_port
+    # Always include 18789 (the configured gateway port in this package).
+    # Ignore an old 18790 value from a stale config: it may belong to another app.
+    for stale_port in "${PORT}" 18789 ${GW_PORT:-}; do
+        [ -n "${stale_port}" ] || continue
+        [ "${stale_port}" = "18790" ] && continue
+        if command -v fuser >/dev/null 2>&1; then
+            fuser -k -n tcp "${stale_port}" 2>/dev/null || true
+        elif command -v lsof >/dev/null 2>&1; then
+            local holders=$(lsof -ti tcp:"${stale_port}" 2>/dev/null)
+            [ -n "${holders}" ] && kill -9 ${holders} 2>/dev/null || true
+        fi
+    done
     sleep 1
 
     (
