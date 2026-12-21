@@ -1,3 +1,5 @@
 BASE=50ac9bce8d1be746095edc651d6cc34daac62433
-CREATED=2026-12-21T09:38:34Z
-COMMITS=31
+CREATED=2026-12-21T09:43:54Z
+COMMITS=34
+PATCH=1
+NOTE=single consolidated diff (no history-only changes; sanitized internal IPs/AppID)
